@@ -266,7 +266,7 @@ test("environment template is safe and browser assets contain no credentials", a
     const projectRoot = path.resolve(__dirname, "..");
     const template = await fs.readFile(path.join(projectRoot, ".env.example"), "utf8");
     const gitignore = await fs.readFile(path.join(projectRoot, ".gitignore"), "utf8");
-    const browserHtml = await fs.readFile(path.join(projectRoot, "F.html"), "utf8");
+    const browserHtml = await fs.readFile(path.join(projectRoot, "index.html"), "utf8");
     const browserScript = await fs.readFile(path.join(projectRoot, "app.js"), "utf8");
     assert.match(template, /^OPENAI_API_KEY=your_openai_api_key_here\s*$/m);
     assert.match(template, /^OPENAI_MODEL=gpt-4\.1-mini\s*$/m);

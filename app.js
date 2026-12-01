@@ -819,11 +819,11 @@
     }
 
     function redirectToTravellerHomepage() {
-        window.location.href = "/F.html";
+        window.location.href = "/index.html";
     }
 
     function redirectForRole(user) {
-        window.location.href = hasRole(user, "admin") ? "/admin.html" : "/F.html";
+        window.location.href = hasRole(user, "admin") ? "/admin.html" : "/index.html";
     }
 
     async function submitTravellerLogin(event) {

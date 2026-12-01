@@ -4,7 +4,7 @@ FlexiLodging remains a vanilla HTML/CSS/JavaScript traveller prototype. The orig
 
 ## Existing architecture
 
-- `F.html`, `styles.css`, and `app.js` implement the traveller-facing UI, demo discovery data, database-backed owner map/list explorer, and Flexi AI chat.
+- `index.html`, `styles.css`, and `app.js` implement the traveller-facing UI, demo discovery data, database-backed owner map/list explorer, and Flexi AI chat.
 - `server.js` serves both views and routes API calls to small route modules. SQLite and password/session primitives use Node 24 built-ins; the official OpenAI JavaScript SDK is used by the optional server-side Flexi AI endpoint.
 - Traveller and owner access share one account and one HttpOnly session. A traveller can add owner access through the host onboarding flow without registering or signing in again.
 
@@ -16,7 +16,7 @@ Install Node.js 24 or newer. From this directory:
 npm.cmd start
 ```
 
-Open `http://127.0.0.1:3000/`. Do not open `F.html` directly with `file://` when using database-backed features; browsers do not allow the page to call the local API in that mode. The original demo features still work when opened directly.
+Open `http://127.0.0.1:3000/`. Do not open `index.html` directly with `file://` when using database-backed features; browsers do not allow the page to call the local API in that mode. The original demo features still work when opened directly.
 
 To enable Flexi AI, create a root `.env` from `.env.example` (for example, run `Copy-Item .env.example .env` in PowerShell), replace the key placeholder with your own OpenAI API key, and set a Responses API-compatible model:
 
@@ -61,10 +61,10 @@ No existing data migration was required: the 24 current stays are fictional demo
 ## Main workflows
 
 1. Visit `/`. The Login / Sign Up gate is the default experience; unauthenticated visitors cannot enter Traveller View.
-2. After traveller/owner login or registration, the same session opens `/F.html` in Traveller View. Administrators use **Are you an admin?**, then valid provisioned credentials open `/admin.html` directly.
+2. After traveller/owner login or registration, the same session opens `/index.html` in Traveller View. Administrators use **Are you an admin?**, then valid provisioned credentials open `/admin.html` directly.
 3. A signed-in traveller sees **Become a Host**. An existing owner sees **Switch to Owner View**. The confirmation popup remains required before entering Owner View.
 4. **Yes, Continue** checks permissions on the backend. Existing owners open `/owner.html` without another login. Travellers complete onboarding, which adds owner access to the same account and opens `/owner.html` with verification pending.
-5. Add a property, upload photos, and add at least one enabled room. **Switch to Traveller View** in the owner workspace returns to `/F.html` using the same session.
+5. Add a property, upload photos, and add at least one enabled room. **Switch to Traveller View** in the owner workspace returns to `/index.html` using the same session.
 6. Submit the listing. It remains pending and hidden from Traveller discovery until an administrator approves it. Rejected listings retain their reason and can be edited/resubmitted by the owner.
 7. Only an active, published listing with an active, verified owner appears under **Stays by verified local owners**. That section provides synchronized **Split**, **Map**, and **List** views. The map uses Leaflet/OpenStreetMap, with switchable OpenStreetMap, Esri World Imagery, and OpenTopoMap base styles. It shows price markers for valid stored coordinates, follows the shared destination/type/search/price/amenity state, and keeps listings without coordinates in the list without inventing a marker. The Biking layer uses CyclOSM/OpenStreetMap data when its fair-use tile service is reachable; Traffic and Transit remain disabled until a real provider/API configuration is supplied. Booking requests are persisted as `pending` and reserve inventory.
 8. **Flexi AI** is available from the floating assistant button in Traveller View. It uses the OpenAI Responses API with one backend function, `search_public_properties`, to search only public-eligible SQLite listings. Results include actual nightly prices, amenities, images, and optional current date-specific room availability. AI does not make bookings, take payments, or receive owner contact details. Use **Apply filters** to transfer supported filters into the existing homepage search; guest/date inventory is checked again when a booking is requested.
@@ -114,7 +114,7 @@ Run all workflow tests (they use isolated temporary databases and mocked OpenAI 
 npm.cmd test
 ```
 
-The suite covers owner/traveller/admin roles, same-account traveller-to-owner onboarding, secure admin login, admin authorization, pending/approved/rejected listing flows, rejection resubmission, approval audit fields, image upload, server pricing, overlapping inventory, manual blocks, owner isolation, reviews/replies, earnings, reports, historical records, geographical/price/amenity public search, and Flexi AI function calling, filtering, date availability, conversation context, API failures, and rate limits. The UI can then be exercised at desktop/mobile widths through `/` → `/F.html` → Flexi AI and the map's Split/Map/List controls → `/owner.html` or `/admin.html`.
+The suite covers owner/traveller/admin roles, same-account traveller-to-owner onboarding, secure admin login, admin authorization, pending/approved/rejected listing flows, rejection resubmission, approval audit fields, image upload, server pricing, overlapping inventory, manual blocks, owner isolation, reviews/replies, earnings, reports, historical records, geographical/price/amenity public search, and Flexi AI function calling, filtering, date availability, conversation context, API failures, and rate limits. The UI can then be exercised at desktop/mobile widths through `/` → `/index.html` → Flexi AI and the map's Split/Map/List controls → `/owner.html` or `/admin.html`.
 
 ## Known limitations
 

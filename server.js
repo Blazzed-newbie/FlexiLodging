@@ -27,7 +27,7 @@ fs.mkdirSync(uploadsDir, { recursive: true });
 const secureCookieByDefault = process.env.NODE_ENV === "production";
 const ctx = { db, uploadsDir, secureCookie: secureCookieByDefault, env: process.env };
 const STATIC_FILES = new Map([
-    ["/", "F.html"], ["/F.html", "F.html"], ["/styles.css", "styles.css"], ["/app.js", "app.js"],
+    ["/", "index.html"], ["/index.html", "index.html"], ["/styles.css", "styles.css"], ["/app.js", "app.js"],
     ["/owner.html", "owner.html"], ["/admin.html", "owner.html"], ["/owner.css", "owner.css"], ["/owner.js", "owner.js"],
     ["/README.md", "README.md"], ["/SOURCES.md", "SOURCES.md"]
 ]);
@@ -141,7 +141,7 @@ const server = http.createServer(async (req, res) => {
         sendText(res, 405, "Method not allowed.");
         return;
     }
-    if (["/", "/F.html"].includes(url.pathname)) {
+    if (["/", "/index.html"].includes(url.pathname)) {
         const sessionUser = readSessionUser(req, db);
         if (sessionUser && hasRole(sessionUser, "admin")) {
             redirectPage(res, "/admin.html");
@@ -155,7 +155,7 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         if (!hasRole(sessionUser, "admin")) {
-            redirectPage(res, "/F.html");
+            redirectPage(res, "/index.html");
             return;
         }
     }
@@ -170,7 +170,7 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         if (!hasRole(sessionUser, "owner")) {
-            redirectPage(res, "/F.html");
+            redirectPage(res, "/index.html");
             return;
         }
     }

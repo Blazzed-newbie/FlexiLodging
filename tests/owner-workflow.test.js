@@ -130,7 +130,7 @@ test("owner, moderator, traveller booking, inventory, reviews, and history workf
     const travellerCookie = travellerRegistration.cookie;
     const travellerOwnerPage = await pageRequest("/owner.html", travellerCookie);
     assert.equal(travellerOwnerPage.response.status, 302);
-    assert.equal(travellerOwnerPage.response.headers.get("location"), "/F.html");
+    assert.equal(travellerOwnerPage.response.headers.get("location"), "/index.html");
     const wrongRole = await request("/api/owner/dashboard", { cookie: travellerCookie });
     assert.equal(wrongRole.response.status, 403);
 
