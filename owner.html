@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta name="theme-color" content="#c8102e"/>
+    <meta name="description" content="Manage your FlexiLodging properties and bookings."/>
+    <title>Owner workspace — FlexiLodging</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com"/>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+    <link rel="stylesheet" href="owner.css"/>
+    <script src="owner.js" defer></script>
+</head>
+<body>
+    <header class="owner-topbar">
+        <a class="owner-brand" href="/" aria-label="FlexiLodging home"><span class="brand-mark" aria-hidden="true">⌂</span><span>Flexi<span>Lodging</span></span></a>
+        <div class="topbar-right">
+            <a class="back-link" href="/">Switch to Traveller View</a>
+            <button class="mobile-menu" id="mobileMenu" type="button" aria-label="Open dashboard menu" aria-expanded="false">☰</button>
+            <div class="account-chip hidden" id="accountChip"><span class="avatar" id="accountAvatar">F</span><span id="accountName">Account</span><button id="logoutBtn" type="button">Log out</button></div>
+        </div>
+    </header>
+
+    <main>
+        <section class="auth-shell" id="authView">
+            <div class="auth-intro">
+                <p class="eyebrow">FLEXILODGING OWNER WORKSPACE</p>
+                <h1>Make room for<br/><em>more good stays.</em></h1>
+                <p>Manage your Nepal accommodation listing, rooms, reservations, and guest reviews in one place.</p>
+                <div class="auth-trust"><span>✓</span> Secure owner accounts <span>✓</span> Listings reviewed before publication</div>
+            </div>
+            <div class="auth-card">
+                <div class="auth-tabs" role="tablist" aria-label="Account access">
+                    <button type="button" class="auth-tab active" data-auth-tab="login" role="tab" aria-selected="true">Sign in</button>
+                    <button type="button" class="auth-tab" data-auth-tab="register" role="tab" aria-selected="false">Create owner account</button>
+                </div>
+                <form id="loginForm" class="auth-form">
+                    <h2>Welcome back</h2><p>Sign in to continue to your workspace.</p>
+                    <label>Email address<input name="email" type="email" autocomplete="username" required maxlength="254"/></label>
+                    <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="200"/></label>
+                    <button class="primary-button" type="submit">Sign in</button>
+                </form>
+                <form id="registerForm" class="auth-form hidden">
+                    <h2>Register as an owner</h2><p>Your owner profile starts as pending verification.</p>
+                    <label>Full name<input name="fullName" autocomplete="name" required minlength="2" maxlength="100"/></label>
+                    <label>Business or property name<input name="businessName" autocomplete="organization" required minlength="2" maxlength="120"/></label>
+                    <div class="form-grid two">
+                        <label>Email address<input name="email" type="email" autocomplete="email" required maxlength="254"/></label>
+                        <label>Phone number<input name="phone" type="tel" autocomplete="tel" required minlength="7" maxlength="30"/></label>
+                    </div>
+                    <label>Password<input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="200"/><small>At least 10 characters, with a letter and a number.</small></label>
+                    <label>Confirm password<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="10" maxlength="200"/></label>
+                    <button class="primary-button" type="submit">Create owner account</button>
+                </form>
+                <p class="auth-message" id="authMessage" role="status" aria-live="polite"></p>
+                <p class="auth-footnote">Administrator accounts are provisioned by the site operator. You cannot create an administrator account here.</p>
+            </div>
+        </section>
+
+        <section class="workspace hidden" id="workspaceView">
+            <aside class="sidebar" id="sidebar">
+                <p class="sidebar-kicker" id="sidebarKicker">OWNER WORKSPACE</p>
+                <nav id="ownerNavigation" aria-label="Owner dashboard">
+                    <button class="side-link active" data-screen="overview" type="button"><span>⌂</span>Overview</button>
+                    <button class="side-link" data-screen="properties" type="button"><span>▦</span>My properties</button>
+                    <button class="side-link" data-screen="property-form" type="button"><span>＋</span>Add property</button>
+                    <button class="side-link" data-screen="rooms" type="button"><span>▤</span>Manage rooms</button>
+                    <button class="side-link" data-screen="bookings" type="button"><span>▣</span>Bookings</button>
+                    <button class="side-link" data-screen="availability" type="button"><span>▦</span>Availability</button>
+                    <button class="side-link" data-screen="reviews" type="button"><span>☆</span>Reviews</button>
+                    <button class="side-link" data-screen="earnings" type="button"><span>₨</span>Earnings</button>
+                    <button class="side-link" data-screen="profile" type="button"><span>◉</span>Profile settings</button>
+                </nav>
+                <nav class="hidden" id="adminNavigation" aria-label="Administrator dashboard">
+                    <button class="side-link active" data-screen="admin-overview" type="button"><span>⌂</span>Overview</button>
+                    <button class="side-link" data-screen="admin-pending" type="button"><span>◷</span>Pending approvals</button>
+                    <button class="side-link" data-screen="admin-approved" type="button"><span>✓</span>Approved properties</button>
+                    <button class="side-link" data-screen="admin-rejected" type="button"><span>!</span>Rejected properties</button>
+                    <button class="side-link" data-screen="admin-properties" type="button"><span>▦</span>Property management</button>
+                    <button class="side-link" data-screen="admin-users" type="button"><span>♙</span>User management</button>
+                    <button class="side-link" data-screen="admin-owners" type="button"><span>◉</span>Owner management</button>
+                    <button class="side-link" data-screen="admin-bookings" type="button"><span>▣</span>Booking management</button>
+                    <button class="side-link" data-screen="admin-reports" type="button"><span>▥</span>Reports and analytics</button>
+                    <button class="side-link" data-screen="admin-profile" type="button"><span>⚙</span>Admin profile</button>
+                </nav>
+                <div class="sidebar-note"><span class="note-dot"></span><span id="verificationSidebar">Owner verification is pending</span></div>
+            </aside>
+
+            <div class="workspace-main">
+                <div class="workspace-alert hidden" id="workspaceAlert" role="status" aria-live="polite"></div>
+                <section class="screen active" data-screen-panel="overview">
+                    <div class="page-heading"><div><p class="eyebrow">OWNER OVERVIEW</p><h1>Good to see you, <span id="welcomeName">there</span>.</h1><p>Here’s how your properties are doing.</p></div><button class="primary-button" type="button" data-goto="property-form">＋ Add a property</button></div>
+                    <div class="verification-banner" id="verificationBanner"></div>
+                    <div class="stat-grid" id="ownerStats"></div>
+                    <div class="dashboard-grid">
+                        <section class="panel"><div class="panel-heading"><div><h2>Recent bookings</h2><p>Latest activity across your properties</p></div><button class="text-action" data-goto="bookings" type="button">View all →</button></div><div id="recentBookings" class="table-wrap"></div></section>
+                        <section class="panel"><div class="panel-heading"><div><h2>Property performance</h2><p>Confirmed and completed stay value</p></div><button class="text-action" data-goto="properties" type="button">Properties →</button></div><div id="propertyPerformance"></div></section>
+                    </div>
+                </section>
+
+                <section class="screen" data-screen-panel="properties" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">YOUR PORTFOLIO</p><h1>My properties</h1><p>Review approval status, update a listing, or pause it temporarily.</p></div><button class="primary-button" type="button" data-goto="property-form">＋ Add property</button></div>
+                    <div class="panel" id="propertyList"></div>
+                </section>
+
+                <section class="screen" data-screen-panel="property-form" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">LISTING DETAILS</p><h1 id="propertyFormTitle">Add a property</h1><p>New listings are reviewed before they appear in traveller discovery.</p></div><span class="status-badge status-draft" id="propertyStatusBadge">Draft</span></div>
+                    <form class="panel form-panel" id="propertyForm">
+                        <input type="hidden" name="id"/>
+                        <h2>Basic information</h2>
+                        <div class="form-grid two">
+                            <label>Property name<input name="name" required minlength="2" maxlength="140"/></label>
+                            <label>Property type<select name="propertyType" required><option value="">Choose a type</option><option>Hotel</option><option>Resort</option><option>Homestay</option><option>Guesthouse</option><option>Hostel</option><option>Villa</option><option>Lodge</option></select></label>
+                        </div>
+                        <label>Description<textarea name="description" required minlength="20" maxlength="5000" rows="4"></textarea></label>
+                        <div class="form-grid two"><label>Contact phone<input name="contactPhone" type="tel" required maxlength="30"/></label><label>Contact email<input name="contactEmail" type="email" required maxlength="254"/></label></div>
+                        <h2>Location</h2>
+                        <div class="form-grid three">
+                            <label>Destination<select name="destinationId" id="propertyDestination" required><option value="">Loading destinations…</option></select></label>
+                            <label>Province<input name="province" required maxlength="80"/></label>
+                            <label>District<input name="district" required maxlength="100"/></label>
+                        </div>
+                        <div class="form-grid two"><label>Municipality or city<input name="municipality" required maxlength="120"/></label><label>Street address<input name="streetAddress" required maxlength="240"/></label></div>
+                        <div class="form-grid four"><label>Latitude (optional)<input name="latitude" type="number" min="-90" max="90" step="any"/></label><label>Longitude (optional)<input name="longitude" type="number" min="-180" max="180" step="any"/></label><label>Check-in time<input name="checkinTime" type="time" value="14:00" required/></label><label>Check-out time<input name="checkoutTime" type="time" value="11:00" required/></label></div>
+                        <label>Maximum property capacity<input name="maxGuestCapacity" type="number" min="1" max="2000" value="10" required/></label>
+                        <h2>Facilities and house rules</h2>
+                        <label>Amenities <small>Comma-separated; you can add up to 30.</small><input name="amenities" placeholder="Wi-Fi, Free parking, Breakfast"/></label>
+                        <label>House rules<textarea name="houseRules" maxlength="3000" rows="3" placeholder="Quiet hours, smoking, pets…"></textarea></label>
+                        <h2>Property photographs</h2>
+                        <label class="upload-control">Upload property photos<input id="propertyImages" type="file" accept="image/jpeg,image/png,image/webp" multiple/><small>JPEG, PNG, or WebP · up to 4 MB each, 8 images per upload.</small></label>
+                        <div class="image-preview-grid" id="propertyImagePreviews"></div>
+                        <div class="saved-images" id="savedPropertyImages"></div>
+                        <p class="form-note">Uploaded photos are stored on this server and shown only for this owner listing.</p>
+                        <div class="form-actions"><button class="secondary-button" type="button" data-goto="properties">Cancel</button><button class="secondary-button" type="submit" value="draft">Save draft</button><button class="primary-button" type="submit" value="submit">Save and submit for approval</button></div>
+                    </form>
+                </section>
+
+                <section class="screen" data-screen-panel="rooms" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">INVENTORY AND PRICING</p><h1>Manage rooms</h1><p>Unit count is physical inventory; a room type is not a single room.</p></div></div>
+                    <div class="panel room-toolbar"><label>Choose property<select id="roomPropertySelect"><option value="">Select a property</option></select></label><button class="primary-button" id="newRoomBtn" type="button" disabled>＋ Add room</button></div>
+                    <div class="panel" id="roomList"></div>
+                    <form class="panel form-panel hidden" id="roomForm">
+                        <input type="hidden" name="id"/><input type="hidden" name="propertyId"/>
+                        <div class="panel-heading"><div><h2 id="roomFormTitle">Add a room</h2><p>Nightly prices are stored and calculated in NPR.</p></div><button class="icon-button" type="button" data-close-room aria-label="Close room form">×</button></div>
+                        <div class="form-grid two"><label>Room name<input name="name" required minlength="2" maxlength="120"/></label><label>Room type<select name="roomType" required><option>Single</option><option>Double</option><option>Twin</option><option>Family</option><option>Suite</option><option>Dormitory</option><option>Cottage</option><option>Other</option></select></label></div>
+                        <label>Description<textarea name="description" maxlength="2000" rows="3"></textarea></label>
+                        <div class="form-grid four"><label>Max adults<input name="maxAdults" type="number" min="1" max="50" value="2" required/></label><label>Max children<input name="maxChildren" type="number" min="0" max="50" value="0" required/></label><label>Available physical units<input name="unitCount" type="number" min="1" max="500" value="1" required/></label><label>Price per night (NPR)<input name="nightlyPriceNpr" type="number" min="1" max="10000000" required/></label></div>
+                        <label>Amenities <small>Comma-separated.</small><input name="amenities" placeholder="Private bathroom, Mountain view"/></label>
+                        <label class="check-label"><input name="enabled" type="checkbox" checked/> Room is enabled for bookings</label>
+                        <label class="upload-control">Upload room photos<input id="roomImages" type="file" accept="image/jpeg,image/png,image/webp" multiple/><small>JPEG, PNG, or WebP · up to 4 MB each, 5 images per upload.</small></label>
+                        <div class="image-preview-grid" id="roomImagePreviews"></div><div class="saved-images" id="savedRoomImages"></div>
+                        <div class="form-actions"><button class="secondary-button" type="button" data-close-room>Cancel</button><button class="primary-button" type="submit">Save room</button></div>
+                    </form>
+                </section>
+
+                <section class="screen" data-screen-panel="bookings" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">GUEST STAYS</p><h1>Bookings</h1><p>Pending and confirmed bookings reserve room inventory. Check-out dates are exclusive.</p></div></div>
+                    <div class="panel booking-filters"><label>Reference<input id="bookingSearch" placeholder="Search FL-…" maxlength="60"/></label><label>Status<select id="bookingStatusFilter"><option value="">All statuses</option><option>pending</option><option>confirmed</option><option>rejected</option><option>cancelled</option><option>completed</option></select></label><label>Check-in from<input id="bookingFrom" type="date"/></label><label>Check-out before<input id="bookingTo" type="date"/></label><button class="secondary-button" id="bookingFilterBtn" type="button">Apply filters</button></div>
+                    <div class="panel" id="bookingList"></div><div class="pagination" id="bookingPagination"></div>
+                </section>
+
+                <section class="screen" data-screen-panel="availability" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">INVENTORY CALENDAR</p><h1>Availability</h1><p>Pending and confirmed reservations and manual room blocks are both reflected.</p></div></div>
+                    <div class="panel calendar-toolbar"><label>Room<select id="calendarRoomSelect"><option value="">All rooms</option></select></label><div class="calendar-month-controls"><button class="icon-button" id="previousMonth" type="button" aria-label="Previous month">←</button><strong id="calendarMonth"></strong><button class="icon-button" id="nextMonth" type="button" aria-label="Next month">→</button></div></div>
+                    <div class="panel calendar-panel"><div class="calendar-weekdays"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div><div class="calendar-grid" id="availabilityCalendar"></div><div class="calendar-legend"><span><i class="legend-free"></i> Available</span><span><i class="legend-booked"></i> Reserved</span><span><i class="legend-blocked"></i> Manually blocked</span></div></div>
+                    <div class="panel block-panel"><div class="panel-heading"><div><h2>Block availability</h2><p>Exclusive end date; existing reservations cannot be blocked.</p></div></div><form id="blockForm" class="form-grid four"><label>Room<select name="roomId" id="blockRoomSelect" required><option value="">Select room</option></select></label><label>Start date<input name="startDate" type="date" required/></label><label>End date<input name="endDate" type="date" required/></label><label>Units to block<input name="unitsBlocked" type="number" min="1" value="1" required/></label><label class="span-two">Reason (optional)<input name="reason" maxlength="300"/></label><button class="primary-button align-end" type="submit">Block dates</button></form><div id="availabilityBlocks"></div></div>
+                </section>
+
+                <section class="screen" data-screen-panel="reviews" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">GUEST FEEDBACK</p><h1>Reviews</h1><p>Reviews can only be submitted against a completed booking.</p></div><div class="rating-summary" id="reviewSummary"></div></div>
+                    <div class="panel" id="reviewList"></div>
+                </section>
+
+                <section class="screen" data-screen-panel="earnings" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">BOOKING VALUE</p><h1>Earnings</h1><p>These are estimates, not collected payments or payouts.</p></div></div>
+                    <div class="stat-grid" id="earningsStats"></div>
+                    <div class="dashboard-grid"><section class="panel"><div class="panel-heading"><div><h2>Monthly estimated booking value</h2><p>Confirmed or completed stays by check-in month</p></div></div><div class="chart-bars" id="monthlyEarnings"></div></section><section class="panel"><div class="panel-heading"><div><h2>Value by property</h2><p>Confirmed/completed bookings</p></div></div><div id="earningsByProperty"></div></section></div>
+                    <section class="panel section-gap"><div class="panel-heading"><div><h2>Recent booking transactions</h2><p>Simulated status only; no payment gateway is connected.</p></div></div><div id="transactionsList" class="table-wrap"></div></section>
+                </section>
+
+                <section class="screen" data-screen-panel="profile" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">ACCOUNT</p><h1>Profile settings</h1><p>Update your owner profile and account security.</p></div></div>
+                    <div class="dashboard-grid"><form class="panel form-panel" id="profileForm"><h2>Owner profile</h2><label>Account verification status</label><div id="profileVerification" class="verification-inline"></div><div class="form-grid two"><label>Full name<input name="fullName" required maxlength="100"/></label><label>Business name<input name="businessName" required maxlength="120"/></label></div><div class="form-grid two"><label>Email<input name="email" type="email" required maxlength="254"/></label><label>Phone<input name="phone" type="tel" required maxlength="30"/></label></div><button class="primary-button" type="submit">Save profile</button></form>
+                    <form class="panel form-panel" id="passwordForm"><h2>Change password</h2><label>Current password<input name="currentPassword" type="password" required autocomplete="current-password"/></label><label>New password<input name="newPassword" type="password" required minlength="10" autocomplete="new-password"/><small>At least 10 characters, with a letter and a number.</small></label><label>Confirm new password<input name="confirmPassword" type="password" required minlength="10" autocomplete="new-password"/></label><button class="primary-button" type="submit">Update password</button></form></div>
+                </section>
+
+                <section class="screen" data-screen-panel="admin-overview" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">SITE ADMINISTRATION</p><h1>Administrator overview</h1><p>Database-backed view of travellers, property owners, listings, and bookings.</p></div></div>
+                    <div class="stat-grid" id="adminStats"></div>
+                    <section class="panel section-gap"><div class="panel-heading"><div><h2>Recent platform activity</h2><p>Latest account, listing, booking, and moderation events</p></div></div><div id="adminActivity"></div></section>
+                </section>
+                <section class="screen" data-screen-panel="admin-pending" hidden><div class="page-heading"><div><p class="eyebrow">LISTING MODERATION</p><h1>Pending property approvals</h1><p>Inspect each submission. Only approved listings from active verified owners can be discovered.</p></div></div><div class="panel" id="adminPendingList"></div></section>
+                <section class="screen" data-screen-panel="admin-approved" hidden><div class="page-heading"><div><p class="eyebrow">APPROVED MODERATION RECORDS</p><h1>Approved properties</h1><p>Approval is recorded independently; Traveller discovery still applies separate active-owner and verification eligibility rules.</p></div></div><div class="panel" id="adminApprovedList"></div></section>
+                <section class="screen" data-screen-panel="admin-rejected" hidden><div class="page-heading"><div><p class="eyebrow">LISTING HISTORY</p><h1>Rejected properties</h1><p>Rejection reasons stay with the property so its owner can edit and resubmit it.</p></div></div><div class="panel" id="adminRejectedList"></div></section>
+                <section class="screen" data-screen-panel="admin-properties" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">PROPERTY RECORDS</p><h1>Property management</h1><p>Search current listing records and inspect owner, location, and moderation history.</p></div></div>
+                    <div class="panel admin-filters"><label>Search property or owner<input id="adminPropertySearch" maxlength="120" placeholder="Name, destination, owner or email"/></label><label>Status<select id="adminPropertyStatus"><option value="">All statuses</option><option value="draft">Draft</option><option value="pending_approval">Pending approval</option><option value="published">Approved</option><option value="rejected">Rejected</option><option value="suspended">Suspended</option></select></label><button class="secondary-button" id="adminPropertyFilterBtn" type="button">Apply filters</button></div>
+                    <div class="panel" id="adminPropertyList"></div>
+                </section>
+                <section class="screen" data-screen-panel="admin-users" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">ACCOUNT ACCESS</p><h1>User management</h1><p>Search accounts, view account type and status, or suspend/reactivate access. Historical bookings and property ownership are preserved.</p></div></div>
+                    <div class="panel admin-filters"><label>Search name or email<input id="adminUserSearch" maxlength="120" placeholder="Name or email"/></label><label>Account type<select id="adminUserType"><option value="">All account types</option><option value="traveller">Traveller</option><option value="owner">Property owner</option><option value="admin">Administrator</option></select></label><label>Status<select id="adminUserStatus"><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></select></label><button class="secondary-button" id="adminUserFilterBtn" type="button">Apply filters</button></div>
+                    <div class="panel" id="adminUserList"></div>
+                </section>
+                <section class="screen" data-screen-panel="admin-owners" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">OWNER VERIFICATION</p><h1>Owner management</h1><p>Account verification is separate from approval of each submitted property.</p></div></div>
+                    <div class="panel admin-filters"><label>Search owner or business<input id="adminOwnerSearch" maxlength="120" placeholder="Name, email or business"/></label><label>Verification status<select id="adminOwnerStatus"><option value="pending">Pending review</option><option value="verified">Verified</option><option value="rejected">Rejected</option><option value="">All owners</option></select></label><button class="secondary-button" id="adminOwnerFilterBtn" type="button">Apply filters</button></div>
+                    <div class="panel" id="adminOwnerList"></div>
+                </section>
+                <section class="screen" data-screen-panel="admin-bookings" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">RESERVATION RECORDS</p><h1>Booking management</h1><p>View booking history, guest contact details, stay dates, and estimated values. No payment processing is connected.</p></div></div>
+                    <div class="panel admin-filters"><label>Search booking or guest<input id="adminBookingSearch" maxlength="120" placeholder="Reference, guest, email or property"/></label><label>Booking status<select id="adminBookingStatus"><option value="">All statuses</option><option>pending</option><option>confirmed</option><option>rejected</option><option>cancelled</option><option>completed</option></select></label><button class="secondary-button" id="adminBookingFilterBtn" type="button">Apply filters</button></div>
+                    <div class="panel" id="adminBookingList"></div><div class="pagination" id="adminBookingPagination"></div>
+                </section>
+                <section class="screen" data-screen-panel="admin-reports" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">PLATFORM ACTIVITY</p><h1>Reports and analytics</h1><p>Current database totals and booking trends. Booking totals are estimates, not revenue received.</p></div></div>
+                    <div class="stat-grid" id="adminReportStats"></div>
+                    <div class="dashboard-grid"><section class="panel"><div class="panel-heading"><div><h2>Properties by status</h2><p>Current, non-archived listings</p></div></div><div id="adminPropertyReport"></div></section><section class="panel"><div class="panel-heading"><div><h2>Bookings by status</h2><p>Historical booking records</p></div></div><div id="adminBookingReport"></div></section></div>
+                    <div class="dashboard-grid section-gap"><section class="panel"><div class="panel-heading"><div><h2>Recent booking trend</h2><p>Database booking records by month</p></div></div><div class="chart-bars" id="adminMonthlyReport"></div></section><section class="panel"><div class="panel-heading"><div><h2>Listings by destination</h2><p>Property distribution across Nepal destinations</p></div></div><div id="adminDestinationReport"></div></section></div>
+                    <p class="form-note" id="adminReportNote"></p>
+                </section>
+                <section class="screen" data-screen-panel="admin-profile" hidden>
+                    <div class="page-heading"><div><p class="eyebrow">ADMINISTRATOR ACCOUNT</p><h1>Admin profile</h1><p>Update the profile on your provisioned administrator account.</p></div></div>
+                    <div class="dashboard-grid"><form class="panel form-panel admin-profile-form" id="adminProfileForm"><h2>Account profile</h2><div class="form-grid two"><label>Full name<input name="fullName" required minlength="2" maxlength="100"/></label><label>Admin ID / email<input name="email" type="email" required maxlength="254"/></label></div><label>Phone (optional)<input name="phone" type="tel" maxlength="30"/></label><p class="form-note">Administrator permissions are assigned on the server and cannot be changed from this profile.</p><button class="primary-button" type="submit">Save profile</button></form><form class="panel form-panel" id="adminPasswordForm"><h2>Change password</h2><label>Current password<input name="currentPassword" type="password" required autocomplete="current-password"/></label><label>New password<input name="newPassword" type="password" required minlength="10" autocomplete="new-password"/><small>At least 10 characters, with a letter and a number.</small></label><label>Confirm new password<input name="confirmPassword" type="password" required minlength="10" autocomplete="new-password"/></label><button class="primary-button" type="submit">Update password</button></form></div>
+                </section>
+            </div>
+        </section>
+    </main>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <dialog class="action-dialog" id="actionDialog"><form method="dialog" id="actionForm"><button class="dialog-close" value="cancel" aria-label="Close">×</button><p class="eyebrow" id="actionKicker">CONFIRM ACTION</p><h2 id="actionTitle">Continue?</h2><p id="actionDescription"></p><label id="actionReasonLabel" class="hidden">Reason<textarea id="actionReason" rows="3" maxlength="1000"></textarea></label><div class="form-actions"><button class="secondary-button" value="cancel">Cancel</button><button class="primary-button" id="actionConfirm" value="confirm">Confirm</button></div></form></dialog>
+    <dialog class="admin-property-dialog" id="adminPropertyDialog"><div id="adminPropertyDetails"></div><button class="dialog-close" id="adminPropertyClose" type="button" aria-label="Close property details">×</button></dialog>
+</body>
+</html>

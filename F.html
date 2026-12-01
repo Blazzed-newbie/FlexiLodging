@@ -1,0 +1,350 @@
+﻿<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8"/>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+        <meta name="theme-color" content="#c8102e"/>
+        <meta name="description" content="Explore Nepal destinations and illustrative demo stays across the country's cities, hills, lakes and mountain regions."/>
+        <title>FlexiLodging — Find your kind of stay</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com"/>
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+        <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"/>
+        <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+        <link rel="stylesheet" href="styles.css"/>
+        <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+        <script src="app.js" defer></script>
+    </head>
+    <body>
+        <header class="site-header hidden" id="siteHeader">
+            <a class="brand" href="#top" aria-label="FlexiLodging home">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 32 32">
+                        <path d="M5 15.2 16 5l11 10.2v11.1a.7.7 0 0 1-.7.7H5.7a.7.7 0 0 1-.7-.7V15.2Z"/>
+                        <path d="M12.2 27V17h7.6v10"/>
+                        <path d="m3.8 15.8 12.2-11 12.2 11"/>
+                    </svg>
+                </span>
+                <span>Flexi<span class="brand-accent">Lodging</span></span>
+            </a>
+            <nav class="main-nav" aria-label="Main navigation">
+                <button class="nav-link active" type="button" data-nav="explore" data-i18n="explore">Explore stays</button>
+                <button class="nav-link" type="button" data-nav="destinations" data-i18n="destinations">Destinations</button>
+                <button class="nav-link" type="button" data-nav="wishlist"><span data-i18n="wishlist">Wishlist</span> <span class="nav-count" id="wishlistCount">0</span></button>
+                <button class="nav-link" type="button" data-nav="trips" data-i18n="trips">My trips</button>
+            </nav>
+            <div class="header-actions">
+                <div class="header-preferences" role="group" aria-label="Site preferences" data-i18n-aria="preferences">
+                    <label class="header-preference" for="homeLanguageSelect">
+                        <span class="sr-only" data-i18n="language">Language</span>
+                        <select id="homeLanguageSelect" aria-label="Language" data-i18n-aria="language"></select>
+                    </label>
+                    <label class="header-preference" for="homeCurrencySelect">
+                        <span class="sr-only" data-i18n="currency">Currency</span>
+                        <select id="homeCurrencySelect" aria-label="Currency" data-i18n-aria="currency"></select>
+                    </label>
+                    <button class="header-theme-toggle" id="homeThemeToggle" type="button" aria-pressed="false" aria-label="Dark theme" data-i18n-aria="darkTheme" title="Dark theme">
+                        <span aria-hidden="true">◐</span>
+                    </button>
+                </div>
+                <button class="host-link" type="button" id="hostBtn"><span data-i18n="host">Become a host</span> <span aria-hidden="true">↗</span></button>
+                <button class="profile-button" type="button" id="profileBtn" aria-label="Open profile menu" data-i18n-aria="profileTitle">
+                    <span class="menu-icon" aria-hidden="true">☰</span>
+                    <span class="avatar" id="homeAccountAvatar" aria-hidden="true">B</span>
+                </button>
+            </div>
+        </header>
+        <section class="traveller-auth-gate" id="travellerAuthGate" aria-labelledby="travellerAuthTitle">
+            <div class="traveller-auth-layout">
+                <div class="traveller-auth-intro">
+                    <p class="eyebrow"><span class="eyebrow-dot"></span><span aria-hidden="true">🇳🇵</span> FLEXILODGING</p>
+                    <h1 id="travellerAuthTitle">Find your place<br/><em>in the heart of Nepal.</em></h1>
+                    <p>Sign in to explore Nepal, save stays, plan trips, request bookings, and manage your host access from one account.</p>
+                    <div class="traveller-auth-trust"><span>✓</span> One secure account <span>✓</span> Traveller and Owner Views</div>
+                </div>
+                <div class="traveller-auth-card">
+                    <div class="traveller-auth-tabs" role="tablist" aria-label="Account access">
+                        <button type="button" class="traveller-auth-tab active" data-traveller-auth-tab="login" role="tab" aria-selected="true">Log in</button>
+                        <button type="button" class="traveller-auth-tab" data-traveller-auth-tab="register" role="tab" aria-selected="false">Sign up</button>
+                    </div>
+                    <form id="travellerLoginForm" class="traveller-auth-form">
+                        <h2>Welcome to FlexiLodging</h2><p>Log in to continue to Traveller View.</p>
+                        <label>Email address<input name="email" type="email" autocomplete="username" required maxlength="254"/></label>
+                        <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="200"/></label>
+                        <button class="primary-button" type="submit">Log in</button>
+                    </form>
+                    <form id="travellerRegisterForm" class="traveller-auth-form hidden">
+                        <h2>Create your account</h2><p>Sign up once, then use the same account for Traveller and Owner Views.</p>
+                        <label>Full name<input name="fullName" autocomplete="name" required minlength="2" maxlength="100"/></label>
+                        <label>Email address<input name="email" type="email" autocomplete="email" required maxlength="254"/></label>
+                        <label>Phone number<input name="phone" type="tel" autocomplete="tel" required minlength="7" maxlength="30"/></label>
+                        <label>Password<input name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="200"/><small>At least 10 characters, with a letter and a number.</small></label>
+                        <label>Confirm password<input name="confirmPassword" type="password" autocomplete="new-password" required minlength="10" maxlength="200"/></label>
+                        <button class="primary-button" type="submit">Sign up</button>
+                    </form>
+                    <p class="traveller-auth-message" id="travellerAuthMessage" role="status" aria-live="polite"></p>
+                    <button class="admin-login-link" id="showAdminLogin" type="button">Are you an admin?</button>
+                </div>
+            </div>
+        </section>
+        <section class="traveller-auth-gate hidden" id="adminAuthGate" aria-labelledby="adminAuthTitle">
+            <div class="traveller-auth-layout admin-auth-layout">
+                <div class="traveller-auth-intro">
+                    <p class="eyebrow">FLEXILODGING ADMINISTRATION</p>
+                    <h1>Welcome to<br/><em>Admin View.</em></h1>
+                    <p>Sign in with your provisioned administrator account to review property listings and manage the platform.</p>
+                    <div class="traveller-auth-trust"><span>✓</span> Secure administrator access <span>✓</span> No public admin registration</div>
+                </div>
+                <div class="traveller-auth-card">
+                    <form id="adminLoginForm" class="traveller-auth-form">
+                        <h2 id="adminAuthTitle">Administrator sign in</h2><p>Use the administrator email configured for this account.</p>
+                        <label>Admin ID<input name="email" type="email" autocomplete="username" required maxlength="254"/></label>
+                        <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="200"/></label>
+                        <button class="primary-button" type="submit">Log in to Admin View</button>
+                    </form>
+                    <p class="traveller-auth-message" id="adminAuthMessage" role="status" aria-live="polite"></p>
+                    <button class="admin-login-link" id="backToTravellerLogin" type="button">← Back to Traveller Login</button>
+                </div>
+            </div>
+        </section>
+        <main id="top" class="hidden">
+            <section class="hero">
+                <div class="hero-content">
+                    <p class="eyebrow"><span class="eyebrow-dot"></span><span aria-hidden="true">🇳🇵</span> <span data-i18n="staysNepal">STAYS ACROSS NEPAL</span></p>
+                    <h1><span data-i18n="heroFirst">Find your place</span><br/><em data-i18n="heroSecond">in the heart of Nepal.</em></h1>
+                    <p class="hero-copy" data-i18n="heroCopy">From Kathmandu courtyards to Himalayan hideaways. Find a stay that feels like your own corner of Nepal.</p>
+                </div>
+                <div class="hero-art" aria-hidden="true">
+                    <div class="hero-photo photo-main"></div>
+                    <div class="hero-photo photo-small"></div>
+                    <div class="floating-note">
+                        <span class="note-star">✦</span>
+                        <span><strong>Little places,</strong><br/>big memories.</span>
+                    </div>
+                </div>
+                <form class="search-panel" id="searchForm" role="search">
+                    <div class="search-field location-field">
+                        <span class="field-icon" aria-hidden="true">⌖</span>
+                        <span class="field-content">
+                            <label class="field-label" for="locationInput" data-i18n="where">Where to?</label>
+                            <input id="locationInput" type="search" placeholder="Destination, stay or type" data-i18n-placeholder="searchPlaceholder" autocomplete="off"/>
+                        </span>
+                        <button class="clear-search" id="clearSearchBtn" type="button" aria-label="Clear search" data-i18n-aria="clearSearch">×</button>
+                    </div>
+                    <span class="search-divider" aria-hidden="true"></span>
+                    <label class="search-field">
+                        <span class="field-content">
+                            <span class="field-label" data-i18n="checkin">Check in</span>
+                            <input id="checkinInput" type="date" aria-label="Check-in date" data-i18n-aria="checkin"/>
+                        </span>
+                    </label>
+                    <span class="search-divider" aria-hidden="true"></span>
+                    <label class="search-field">
+                        <span class="field-content">
+                            <span class="field-label" data-i18n="checkout">Check out</span>
+                            <input id="checkoutInput" type="date" aria-label="Check-out date" data-i18n-aria="checkout"/>
+                        </span>
+                    </label>
+                    <span class="search-divider" aria-hidden="true"></span>
+                    <label class="search-field guests-field">
+                        <span class="field-icon" aria-hidden="true">♙</span>
+                        <span class="field-content">
+                            <span class="field-label" data-i18n="guests">Guests</span>
+                            <select id="guestInput" aria-label="Number of guests" data-i18n-aria="guests">
+                                <option value="1">1 guest</option>
+                                <option value="2" selected>2 guests</option>
+                                <option value="3">3 guests</option>
+                                <option value="4">4 guests</option>
+                                <option value="5">5 guests</option>
+                                <option value="6">6 guests</option>
+                                <option value="7">7 guests</option>
+                                <option value="8">8 guests</option>
+                            </select>
+                        </span>
+                    </label>
+                    <button class="search-submit" type="submit"><span data-i18n="searchStays">Search stays</span><span aria-hidden="true">⌕</span></button>
+                </form>
+            </section>
+
+            <section class="destinations-section" id="destinations">
+                <div class="section-heading">
+                    <div>
+                        <p class="eyebrow muted" data-i18n="start">A GOOD PLACE TO START</p>
+                        <h2 data-i18n="exploreNepal">Explore Nepal</h2>
+                        <p class="section-subtitle" id="destinationSummary">Find a city, lakeside escape, cultural stop or mountain trail.</p>
+                    </div>
+                    <a class="text-button destination-all-link" href="#discover"><span data-i18n="browseStays">Browse all sample stays</span> <span aria-hidden="true">→</span></a>
+                </div>
+                <div class="destination-grid" id="destinationGrid" aria-live="polite"></div>
+                <p class="destination-empty hidden" id="destinationEmpty" data-i18n="destinationEmpty">No destinations match your search.</p>
+            </section>
+
+            <section class="discovery-section" id="discover">
+                <div class="section-heading">
+                    <div>
+                        <p class="eyebrow muted" data-i18n="findStay">FIND A PLACE TO STAY</p>
+                        <h2 id="listingTitle" data-i18n="staysAcross">Stays across Nepal</h2>
+                        <p class="section-subtitle" id="resultsSummary">Every property and rate shown here is sample demo data.</p>
+                    </div>
+                    <div class="sort-wrap">
+                        <label for="sortSelect" data-i18n="sortBy">Sort by</label>
+                        <select id="sortSelect">
+                            <option value="recommended" data-i18n="recommended">Recommended</option>
+                            <option value="price-low" data-i18n="priceLow">Price: low to high</option>
+                            <option value="price-high" data-i18n="priceHigh">Price: high to low</option>
+                            <option value="name" data-i18n="alphabetical">Alphabetical</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="category-bar" role="group" aria-label="Filter by accommodation type" data-i18n-aria="propertyType" id="categoryBar"></div>
+                <div class="filter-row">
+                    <label class="filter-field">
+                        <span data-i18n="destination">Destination</span>
+                        <select id="destinationFilter" aria-label="Filter by destination" data-i18n-aria="destination"><option value="">All destinations</option></select>
+                    </label>
+                    <label class="filter-field price-filter-field">
+                        <span><span data-i18n="minPrice">Min price</span> <small id="minCurrencyLabel">NPR / night</small></span>
+                        <input id="minPriceInput" type="number" min="0" step="500" inputmode="numeric" placeholder="Any" data-i18n-placeholder="any"/>
+                    </label>
+                    <label class="filter-field price-filter-field">
+                        <span><span data-i18n="maxPrice">Max price</span> <small id="maxCurrencyLabel">NPR / night</small></span>
+                        <input id="maxPriceInput" type="number" min="0" step="500" inputmode="numeric" placeholder="Any" data-i18n-placeholder="any"/>
+                    </label>
+                    <button class="filter-pill" id="clearFiltersBtn" type="button" data-i18n="clearFilters">Clear filters</button>
+                    <span class="active-filter-text" id="activeFilterText" aria-live="polite"></span>
+                </div>
+                <p class="demo-data-note"><strong data-i18n="demoData">Demo data:</strong> <span data-i18n="disclaimer">Property names, descriptions, amenities, photos and nightly rates are illustrative. They do not represent real listings, quotes or availability.</span></p>
+                <div class="property-grid" id="propertyGrid" aria-live="polite"></div>
+                <div class="empty-state hidden" id="emptyState">
+                    <div class="empty-illustration" aria-hidden="true">⌕</div>
+                    <h3 data-i18n="noStays">No stays found</h3>
+                    <p data-i18n="loosenFilters">Try another search or loosen your filters.</p>
+                    <button class="primary-button" id="resetSearchBtn" type="button" data-i18n="showAll">Show all stays</button>
+                </div>
+                <div class="load-more-wrap">
+                    <button class="load-more" id="loadMoreBtn" type="button"><span data-i18n="moreStays">Explore more stays</span> <span aria-hidden="true">↓</span></button>
+                </div>
+            </section>
+            <section class="live-owner-section" id="liveOwnerSection" aria-labelledby="liveOwnerTitle">
+                <div class="section-heading live-owner-heading">
+                    <div>
+                        <p class="eyebrow muted">APPROVED LOCAL HOSTS</p>
+                        <h2 id="liveOwnerTitle">Stays by verified local owners</h2>
+                        <p class="section-subtitle">Owner listings are reviewed before publication. Availability and totals are checked when you request a booking.</p>
+                    </div>
+                    <span class="live-owner-status" id="liveOwnerStatus" role="status" aria-live="polite">Loading approved stays…</span>
+                </div>
+                <div class="live-owner-toolbar">
+                    <div class="live-owner-view-switcher" role="tablist" aria-label="Owner listing view">
+                        <button class="live-owner-view-button active" type="button" role="tab" aria-selected="true" data-live-map-view="split">Split</button>
+                        <button class="live-owner-view-button" type="button" role="tab" aria-selected="false" data-live-map-view="map">Map</button>
+                        <button class="live-owner-view-button" type="button" role="tab" aria-selected="false" data-live-map-view="list">List</button>
+                    </div>
+                    <label class="live-owner-amenity-filter" for="liveOwnerAmenityFilter">
+                        <span>Amenities</span>
+                        <select id="liveOwnerAmenityFilter" multiple size="1" aria-label="Filter owner listings by amenities">
+                            <option value="" disabled>Choose amenities</option>
+                        </select>
+                    </label>
+                    <span class="live-owner-map-status" id="liveOwnerMapStatus" role="status" aria-live="polite">Map is loading…</span>
+                </div>
+                <div class="live-owner-layout live-owner-layout-split" id="liveOwnerLayout">
+                    <div class="live-owner-map-panel" id="liveOwnerMapPanel">
+                        <div class="live-owner-map-settings" aria-label="Map styles and layers">
+                            <div class="live-owner-map-style-row" role="group" aria-label="Map style">
+                                <button class="live-owner-map-style active" type="button" data-live-map-style="standard" aria-pressed="true">
+                                    <span class="live-owner-map-style-thumb live-owner-map-style-thumb-standard" aria-hidden="true"></span>
+                                    <span>Default</span>
+                                </button>
+                                <button class="live-owner-map-style" type="button" data-live-map-style="satellite" aria-pressed="false">
+                                    <span class="live-owner-map-style-thumb live-owner-map-style-thumb-satellite" aria-hidden="true"></span>
+                                    <span>Satellite</span>
+                                </button>
+                                <button class="live-owner-map-style" type="button" data-live-map-style="terrain" aria-pressed="false">
+                                    <span class="live-owner-map-style-thumb live-owner-map-style-thumb-terrain" aria-hidden="true"></span>
+                                    <span>Terrain</span>
+                                </button>
+                            </div>
+                            <details class="live-owner-map-overlays">
+                                <summary>Layers</summary>
+                                <div class="live-owner-map-overlay-list">
+                                    <label><input type="checkbox" data-live-map-overlay="biking"/> <span>Biking</span></label>
+                                    <label class="is-unavailable"><input type="checkbox" data-live-map-overlay="traffic" disabled/> <span>Traffic</span><small>Provider unavailable</small></label>
+                                    <label class="is-unavailable"><input type="checkbox" data-live-map-overlay="transit" disabled/> <span>Transit</span><small>Provider unavailable</small></label>
+                                </div>
+                            </details>
+                            <span class="live-owner-map-layer-notice" id="liveOwnerMapLayerNotice" role="status" aria-live="polite">Biking uses CyclOSM/OpenStreetMap data. Traffic and transit require configured providers.</span>
+                        </div>
+                        <div class="live-owner-map" id="liveOwnerMap" role="application" aria-label="Map of approved owner accommodations"></div>
+                        <p class="live-owner-map-fallback hidden" id="liveOwnerMapFallback">The interactive map could not load. Your approved owner listing cards are still available in List view.</p>
+                    </div>
+                    <div class="live-owner-list-panel" id="liveOwnerListPanel">
+                        <div class="property-grid" id="liveOwnerGrid" aria-live="polite"></div>
+                    </div>
+                </div>
+            </section>
+            <section class="why-section">
+                <div class="why-copy">
+                    <p class="eyebrow muted" data-i18n="travelYourWay">TRAVEL, YOUR WAY</p>
+                    <h2><span data-i18n="lessScroll">Less scrolling.</span><br/><em data-i18n="moreLiving">More living.</em></h2>
+                    <p>Find a spot that fits your budget, your vibe, and the people you're bringing along. Your next favourite memory is closer than you think.</p>
+                    <button class="text-button" id="inspireBtn" type="button"><span data-i18n="escape">Find your next escape</span> <span aria-hidden="true">→</span></button>
+                </div>
+                <div class="why-cards">
+                    <article class="why-card why-card-one"><span class="why-icon" aria-hidden="true">♡</span><h3 data-i18n="storyTitle">Stays with a story</h3><p data-i18n="storyCopy">Spaces with character, picked for curious travellers.</p></article>
+                    <article class="why-card why-card-two"><span class="why-icon" aria-hidden="true">⌖</span><h3 data-i18n="tripFitTitle">Fits your kind of trip</h3><p data-i18n="tripFitCopy">Filter by location, price, and the details that matter.</p></article>
+                    <article class="why-card why-card-three"><span class="why-icon" aria-hidden="true">✧</span><h3 data-i18n="simpleTitle">Simple by design</h3><p data-i18n="simpleCopy">A clearer way to find a place that feels right.</p></article>
+                </div>
+            </section>
+            <div class="flex-ai-root" id="flexAiRoot">
+                <button class="flex-ai-launcher" id="flexAiToggle" type="button" aria-controls="flexAiPanel" aria-expanded="false" aria-label="Open Flexi AI accommodation assistant">
+                    <span class="flex-ai-launcher-spark" aria-hidden="true">✦</span>
+                    <span>Ask Flexi AI</span>
+                </button>
+                <section class="flex-ai-panel hidden" id="flexAiPanel" role="dialog" aria-modal="false" aria-labelledby="flexAiTitle" aria-hidden="true">
+                    <header class="flex-ai-header">
+                        <span class="flex-ai-avatar" aria-hidden="true">✦</span>
+                        <div class="flex-ai-heading"><strong id="flexAiTitle">Flexi AI</strong><span>Your accommodation assistant</span></div>
+                        <button class="flex-ai-close" id="flexAiClose" type="button" aria-label="Close Flexi AI">×</button>
+                    </header>
+                    <div class="flex-ai-messages" id="flexAiMessages" role="log" aria-live="polite" aria-relevant="additions text">
+                        <article class="flex-ai-message assistant"><div class="flex-ai-message-avatar" aria-hidden="true">✦</div><div class="flex-ai-bubble">Hey! 👋 I'm Flexi AI, your personal accommodation assistant. Tell me where you want to stay, your budget, and what matters to you. I'll help you find the right place!</div></article>
+                    </div>
+                    <div class="flex-ai-suggestions" id="flexAiSuggestions" aria-label="Suggested questions">
+                        <button type="button" data-flex-ai-suggestion="Find hotels in Kathmandu.">Find hotels in Kathmandu</button>
+                        <button type="button" data-flex-ai-suggestion="Show me budget stays under NPR 2,000.">Budget stays under NPR 2,000</button>
+                        <button type="button" data-flex-ai-suggestion="Find guest houses with Wi-Fi.">Guest houses with Wi-Fi</button>
+                        <button type="button" data-flex-ai-suggestion="Compare accommodation in Kathmandu and Pokhara.">Compare Kathmandu and Pokhara</button>
+                        <button type="button" data-flex-ai-suggestion="Show properties near Thamel.">Properties near Thamel</button>
+                    </div>
+                    <p class="flex-ai-error hidden" id="flexAiError" role="alert"></p>
+                    <form class="flex-ai-compose" id="flexAiForm">
+                        <label class="sr-only" for="flexAiInput">Message Flexi AI</label>
+                        <textarea id="flexAiInput" name="message" rows="1" maxlength="1000" placeholder="Ask about places to stay…" required></textarea>
+                        <button class="flex-ai-send" id="flexAiSend" type="submit" aria-label="Send message to Flexi AI"><span aria-hidden="true">➤</span></button>
+                    </form>
+                    <p class="flex-ai-disclaimer">Property details come from current public listings. Availability is checked again when you request a booking.</p>
+                </section>
+            </div>
+        </main>
+        <footer class="site-footer hidden" id="siteFooter">
+            <a class="brand footer-brand" href="#top" aria-label="FlexiLodging home">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 32 32"><path d="M5 15.2 16 5l11 10.2v11.1a.7.7 0 0 1-.7.7H5.7a.7.7 0 0 1-.7-.7V15.2Z"/><path d="M12.2 27V17h7.6v10"/><path d="m3.8 15.8 12.2-11 12.2 11"/></svg>
+                </span>
+                <span>Flexi<span class="brand-accent">Lodging</span></span>
+            </a>
+            <p data-i18n="footer">Find your somewhere in Nepal. FlexiLodging · Phase‑1 prototype</p>
+            <p class="footer-note" data-i18n="footerNote">Demo discovery and booking estimates · No real reservations or payments</p>
+        </footer>
+        <div class="modal-backdrop hidden" id="modalBackdrop" role="presentation">
+            <section class="modal" id="modalPanel" role="dialog" aria-modal="true" aria-label="FlexiLodging details" tabindex="-1">
+                <button class="modal-close" id="modalClose" type="button" aria-label="Close dialog">×</button>
+                <div id="modalContent"></div>
+            </section>
+        </div>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+        <noscript><p class="noscript-note">FlexiLodging's destination and sample stay explorer needs JavaScript enabled.</p></noscript>
+    </body>
+</html>
+
+

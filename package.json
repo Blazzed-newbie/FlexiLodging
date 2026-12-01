@@ -1,0 +1,19 @@
+{
+  "name": "flexilodging",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nepal-focused accommodation discovery with an owner and booking backend",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test:owner": "node --test tests/owner-workflow.test.js",
+    "test:ai": "node --test tests/flexi-ai.test.js",
+    "test": "node --test tests/owner-workflow.test.js tests/flexi-ai.test.js"
+  },
+  "dependencies": {
+    "openai": "^7.66.0"
+  }
+}
