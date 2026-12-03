@@ -74,11 +74,21 @@ async function deleteObject(env, key) {
     await storageRequest(env, "DELETE", path, JSON.stringify({ prefixes: [key] }), "application/json");
 }
 
-function publicObjectUrl(env, key) {
-    const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/$/, "");
-    const bucket = String(env.SUPABASE_STORAGE_BUCKET || "flexilodging-images").trim();
-    if (!baseUrl || !bucket) return null;
-    return baseUrl + "/storage/v1/object/public/" + encodeURIComponent(bucket) + "/" + objectPath(key);
+async function signedObjectUrl(env, key, expiresIn = 3600) {
+    if (!Number.isInteger(expiresIn) || expiresIn < 60 || expiresIn > 86400) {
+        throw new TypeError("Signed image URL lifetime must be between 60 seconds and 24 hours.");
+    }
+    const config = storageConfig(env);
+    const path = "object/sign/" + encodeURIComponent(config.bucket) + "/" + objectPath(key);
+    const response = await storageRequest(env, "POST", path, JSON.stringify({ expiresIn }), "application/json");
+    const payload = await response.json();
+    const signedPath = payload.signedURL || payload.signedUrl || payload.signed_url;
+    if (typeof signedPath !== "string" || !signedPath) throw new Error("Supabase Storage did not return a signed image URL.");
+    if (/^https?:\/\//i.test(signedPath)) return signedPath;
+    const baseUrl = config.baseUrl;
+    if (signedPath.startsWith("/storage/v1/")) return baseUrl + signedPath;
+    if (signedPath.startsWith("/")) return baseUrl + "/storage/v1" + signedPath;
+    return baseUrl + "/storage/v1/" + signedPath;
 }
 
-module.exports = { IMAGE_LIMIT, storageConfig, decodeImage, uploadObject, deleteObject, publicObjectUrl };
+module.exports = { IMAGE_LIMIT, storageConfig, decodeImage, uploadObject, deleteObject, signedObjectUrl };
