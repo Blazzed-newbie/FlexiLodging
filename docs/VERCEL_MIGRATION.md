@@ -25,7 +25,7 @@ Vercel Functions can run Node.js request handlers, but this application currentl
 
 - Vercel: static frontend and Node.js Functions for API routes.
 - Supabase PostgreSQL: durable relational data for users, roles, sessions, owner profiles, properties, rooms, inventory, bookings, reviews, payment records, and audit events.
-- Supabase Storage: durable property and room image objects.
+- Supabase Storage: durable property and room image objects in a public-read listing-image bucket; uploads and deletes are performed only by the trusted server.
 - Preserve the existing custom scrypt password-hash format and verify it against PostgreSQL records; do not require plaintext passwords or force password resets solely for the database migration.
 - Preserve HttpOnly session-cookie behavior and persist only hashed session tokens.
 - Keep OpenAI configuration server-side; Flexi AI remains optional when no provider key is configured.
@@ -40,7 +40,9 @@ Vercel Functions can run Node.js request handlers, but this application currentl
    - Implement an asynchronous PostgreSQL data layer and migrate route handlers deliberately; do not emulate synchronous SQLite semantics over a network database.
    - Add schema migrations and tests for foreign keys, unique constraints, role membership, and inventory concurrency.
 3. **Storage**
-   - Replace local uploads with private Supabase Storage objects and authorized image delivery.
+   - Replace local uploads with Supabase Storage objects. Listing photos are public-read to preserve the existing public listing behavior; writes/deletes use a server-only credential after owner authorization.
+   - The `flexilodging-images` bucket is created by migration `0004_create_listing_image_bucket.sql`, with a 4 MiB per-object limit and JPEG/PNG/WebP allowlist.
+   - Configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optional `SUPABASE_STORAGE_BUCKET=flexilodging-images` only in server-side deployment environments. Never use the service credential in browser code or commit it.
    - Verify upload, primary-image selection, deletion, and public visibility rules.
 4. **Vercel runtime**
    - Add explicit Vercel Function entrypoints and routing for all existing `/api/*` endpoints.
