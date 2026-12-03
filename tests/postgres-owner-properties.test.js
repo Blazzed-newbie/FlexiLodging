@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { handlePostgresOwnerProperties, parsePropertyInput, parseRoomInput, storagePublicUrl } = require("../routes/postgres-owner-properties");
+const { handlePostgresOwnerProperties, parsePropertyInput, parseRoomInput, storageSignedUrl } = require("../routes/postgres-owner-properties");
 
 function response() {
     return { status: null, body: null, writeHead(status) { this.status = status; }, end(body) { this.body = JSON.parse(Buffer.from(body).toString("utf8")); } };
@@ -112,9 +112,24 @@ test("owner room inventory reduction is checked inside the update transaction", 
     );
 });
 
-test("public image URL is only formed from configured Supabase storage settings", () => {
-    assert.equal(storagePublicUrl("property-1/photo.jpg", {
-        SUPABASE_URL: "https://example.supabase.co", SUPABASE_STORAGE_BUCKET: "flexilodging-images"
-    }), "https://example.supabase.co/storage/v1/object/public/flexilodging-images/property-1/photo.jpg");
-    assert.equal(storagePublicUrl("photo.jpg", {}), null);
+test("owner image URLs are signed by private Supabase Storage", async () => {
+    const originalFetch = global.fetch;
+    let request;
+    global.fetch = async (url, options) => {
+        request = { url, options };
+        return new Response(JSON.stringify({
+            signedURL: "/object/sign/flexilodging-images/property-1/photo.jpg?token=temporary"
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    try {
+        const url = await storageSignedUrl("property-1/photo.jpg", {
+            SUPABASE_URL: "https://example.supabase.co",
+            SUPABASE_SERVICE_ROLE_KEY: "server-only-test-key",
+            SUPABASE_STORAGE_BUCKET: "flexilodging-images"
+        });
+        assert.equal(url, "https://example.supabase.co/storage/v1/object/sign/flexilodging-images/property-1/photo.jpg?token=temporary");
+        assert.equal(request.options.headers.Authorization, "Bearer server-only-test-key");
+    } finally {
+        global.fetch = originalFetch;
+    }
 });
