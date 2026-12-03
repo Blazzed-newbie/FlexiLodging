@@ -46,7 +46,7 @@ Vercel Functions can run Node.js request handlers, but this application currentl
    - API handlers generate one-hour signed URLs only after checking public listing eligibility or authenticated owner/admin access. The bucket itself is not publicly readable.
 - Migration `0005_persistent_rate_limits.sql` creates a server-only rate-limit table with RLS enabled and no client policies. Sign-in attempts and Flexi AI calls use atomic PostgreSQL counters shared across serverless instances.
 - The Vercel runtime reads `DATABASE_URL` (or `POSTGRES_URL`) and keeps a small warm-instance pool. Set this to the Supabase transaction-pooler URI, not the direct connection or session-pooler URI.
-   - Configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optional `SUPABASE_STORAGE_BUCKET=flexilodging-images` only in server-side deployment environments. Never use the service credential in browser code or commit it.
+   - Configure `SUPABASE_URL`, `SUPABASE_SECRET_KEY` (preferred; legacy `SUPABASE_SERVICE_ROLE_KEY` is supported as a fallback), and optional `SUPABASE_STORAGE_BUCKET=flexilodging-images` only in server-side deployment environments. Never use the service credential in browser code or commit it.
    - Verify upload, primary-image selection, deletion, and public visibility rules.
 4. **Vercel runtime**
    - A catch-all Vercel Function entrypoint and dispatch layer are now authored in `api/[...path].js` and `database/vercel-runtime.js`; all migrated PostgreSQL handlers are connected to the dispatcher. Run preview smoke tests before considering this phase complete.
