@@ -2,7 +2,7 @@
 
 This is the route-by-route completion checklist for the Vercel migration. The existing SQLite handlers remain the production-safe reference until each PostgreSQL replacement has matching behavior and tests.
 
-## Implemented as isolated PostgreSQL code
+## Implemented PostgreSQL route handlers and Vercel wiring (preview verification pending)
 
 - [x] Password hashing extracted to `auth-password.js` without changing the existing scrypt format.
 - [x] PostgreSQL auth repository: registration, login, session lookup, logout.
@@ -33,30 +33,30 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 ## Still SQLite-backed / not yet migrated
 
 ### Public and traveller
-- [x] `GET /api/public/destinations` (isolated handler; not yet wired into Vercel)
-- [x] `GET /api/public/properties` including text filters, amenities, price, guest capacity, map bounds, pagination, and date availability (isolated handler; not yet wired into Vercel)
-- [x] `GET /api/public/properties/:id` (isolated handler; not yet wired into Vercel)
-- [x] `POST /api/public/bookings` (isolated handler; not yet wired into Vercel)
-- [x] `POST /api/public/bookings/:reference/cancel` (isolated handler; not yet wired into Vercel)
-- [x] `POST /api/public/bookings/:reference/review` (isolated handler; not yet wired into Vercel)
+- [x] `GET /api/public/destinations` (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] `GET /api/public/properties` including text filters, amenities, price, guest capacity, map bounds, pagination, and date availability (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] `GET /api/public/properties/:id` (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] `POST /api/public/bookings` (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] `POST /api/public/bookings/:reference/cancel` (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] `POST /api/public/bookings/:reference/review` (connected to Vercel dispatcher; preview smoke tests pending)
 
 ### Owner
-- [x] Dashboard and earnings (isolated handlers; not yet wired into Vercel)
-- [x] Owner profile and password changes (isolated handlers; not yet wired into Vercel)
-- [x] Property list, create, update, activation, submission, archive (isolated handlers; not yet wired into Vercel)
-- [x] Property image upload, deletion, and primary-image selection via Supabase Storage (isolated handlers; not yet wired into Vercel)
-- [x] Room list, create, update, archive (isolated handlers; not yet wired into Vercel)
-- [x] Room image upload, deletion, and primary-image selection via Supabase Storage (isolated handlers; not yet wired into Vercel)
-- [x] Owner bookings, booking status transitions, availability calendar, and availability blocks (isolated handlers; not yet wired into Vercel)
-- [x] Review list and owner replies (isolated handlers; not yet wired into Vercel)
+- [x] Dashboard and earnings (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] Owner profile and password changes (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] Property list, create, update, activation, submission, archive (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] Property image upload, deletion, and primary-image selection via Supabase Storage (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] Room list, create, update, archive (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] Room image upload, deletion, and primary-image selection via Supabase Storage (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] Owner bookings, booking status transitions, availability calendar, and availability blocks (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] Review list and owner replies (connected to Vercel dispatcher; preview smoke tests pending)
 
 ### Admin
-- [x] Overview and admin profile/password (isolated handlers; not yet wired into Vercel)
-- [x] Owner verification (isolated handler; not yet wired into Vercel)
-- [x] User list and account suspension/reactivation (isolated handlers; not yet wired into Vercel)
-- [x] Property moderation and property detail (isolated handlers; not yet wired into Vercel) (property list and approve/reject/suspend are authored; admin property detail remains)
-- [x] Booking list and reports (isolated handlers; not yet wired into Vercel)
-- [x] Activity/audit logging for owner verification, account status, and property decisions (isolated handlers; not yet wired into Vercel)
+- [x] Overview and admin profile/password (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] Owner verification (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] User list and account suspension/reactivation (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] Property moderation and property detail (connected to Vercel dispatcher; preview smoke tests pending) (property list and approve/reject/suspend are authored; admin property detail remains)
+- [x] Booking list and reports (connected to Vercel dispatcher; preview smoke tests pending)
+- [x] Activity/audit logging for owner verification, account status, and property decisions (connected to Vercel dispatcher; preview smoke tests pending)
 
 ### Platform services
 - [x] Flexi AI route using PostgreSQL property search (authored; requires OPENAI_API_KEY and OPENAI_MODEL for live AI responses)
@@ -65,6 +65,11 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] Vercel serverless API entrypoint and static frontend routing (authored; requires Preview smoke tests)
 - [x] Health endpoint that checks database connectivity without exposing secrets
 - [x] Production-safe database pool lifecycle and connection limits (serverless pool configured; requires live connection test)
+
+## Current preview blocker
+
+- GitHub Actions migration tests pass on the branch.
+- The Vercel GitHub status currently fails with a Vercel build-rate-limit/upgrade prompt; the Vercel deployment list has no preview deployment for this branch. No paid upgrade was attempted, and no production settings were changed.
 
 ## Booking concurrency requirement
 
