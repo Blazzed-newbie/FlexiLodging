@@ -6,6 +6,7 @@ const {
     parsePage, asInteger, parseJsonArray
 } = require("../api-utils");
 const { requirePostgresRole } = require("../database/postgres-api-auth");
+const { decodeImage, uploadObject, deleteObject, publicObjectUrl } = require("../database/supabase-storage");
 
 const PROPERTY_TYPES = new Set(["Hotel", "Resort", "Homestay", "Guesthouse", "Hostel", "Villa", "Lodge"]);
 const ROOM_TYPES = new Set(["Single", "Double", "Twin", "Family", "Suite", "Dormitory", "Cottage", "Other"]);
@@ -99,7 +100,7 @@ async function getAmenityNames(db, relation, parentColumn, parentId) {
     return result.rows.map(row => row.name);
 }
 
-async function getImages(db, table, parentColumn, parentId) {
+async function getImages(db, table, parentColumn, parentId, env) {
     if (!["property_images", "room_images"].includes(table) ||
         !["property_id", "room_id"].includes(parentColumn)) throw new Error("Invalid image relation.");
     const result = await db.query(
@@ -107,21 +108,18 @@ async function getImages(db, table, parentColumn, parentId) {
         table + " WHERE " + parentColumn + "=$1 ORDER BY is_primary DESC,created_at,id",
         [parentId]
     );
-    return result.rows.map(row => ({ ...row, isPrimary: Boolean(row.isPrimary), url: storagePublicUrl(row.fileKey) }));
+    return result.rows.map(row => ({ ...row, isPrimary: Boolean(row.isPrimary), url: storagePublicUrl(row.fileKey, env) }));
 }
 
 function storagePublicUrl(fileKey, env = process.env) {
-    const base = String(env.SUPABASE_URL || "").replace(/\/$/, "");
-    const bucket = env.SUPABASE_STORAGE_BUCKET || "flexilodging-images";
-    if (!base) return null;
-    return base + "/storage/v1/object/public/" + encodeURIComponent(bucket) + "/" +
-        String(fileKey).split("/").map(encodeURIComponent).join("/");
+    if (!env.SUPABASE_URL) return null;
+    return publicObjectUrl(env, fileKey);
 }
 
-async function formatRoom(db, room) {
+async function formatRoom(db, room, env) {
     const [amenities, images] = await Promise.all([
         getAmenityNames(db, "room_amenities", "room_id", room.id),
-        getImages(db, "room_images", "room_id", room.id)
+        getImages(db, "room_images", "room_id", room.id, env)
     ]);
     return {
         id: room.id, propertyId: room.property_id, name: room.name, description: room.description,
@@ -134,7 +132,7 @@ async function formatRoom(db, room) {
 async function formatProperty(db, property, includeRooms, env) {
     const [amenities, images, roomCount] = await Promise.all([
         getAmenityNames(db, "property_amenities", "property_id", property.id),
-        getImages(db, "property_images", "property_id", property.id),
+        getImages(db, "property_images", "property_id", property.id, env),
         db.query("SELECT COUNT(*)::int AS count FROM rooms WHERE property_id=$1 AND deleted_at IS NULL", [property.id])
     ]);
     const result = {
@@ -153,7 +151,7 @@ async function formatProperty(db, property, includeRooms, env) {
     };
     if (includeRooms) {
         const rooms = await db.query("SELECT * FROM rooms WHERE property_id=$1 AND deleted_at IS NULL ORDER BY created_at,name", [property.id]);
-        result.rooms = await Promise.all(rooms.rows.map(room => formatRoom(db, room)));
+        result.rooms = await Promise.all(rooms.rows.map(room => formatRoom(db, room, env)));
     }
     return result;
 }
@@ -323,7 +321,7 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
              ORDER BY p.name,r.name`, values
         );
         if (propertyId && !rows.rows.length) await propertyOwned(db, propertyId, user.id);
-        sendJson(res, 200, { data: await Promise.all(rows.rows.map(room => formatRoom(db, room))) });
+        sendJson(res, 200, { data: await Promise.all(rows.rows.map(room => formatRoom(db, room, env))) });
         return true;
     }
 
@@ -346,7 +344,7 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
             await setAmenities(tx, "room_amenities", "room_id", id, fields.amenities);
         });
         const row = await db.query("SELECT * FROM rooms WHERE id=$1", [id]);
-        sendJson(res, 201, { room: await formatRoom(db, row.rows[0]) });
+        sendJson(res, 201, { room: await formatRoom(db, row.rows[0], ctx.env) });
         return true;
     }
     if (req.method === "PUT" && roomMatch) {
@@ -368,13 +366,112 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
             const result = await tx.query("SELECT * FROM rooms WHERE id=$1", [room.id]);
             updated = result.rows[0];
         });
-        sendJson(res, 200, { room: await formatRoom(db, updated) });
+        sendJson(res, 200, { room: await formatRoom(db, updated, ctx.env) });
         return true;
     }
     if (req.method === "DELETE" && roomMatch) {
         const room = await roomOwned(db, roomMatch[1], user.id);
         await db.query("UPDATE rooms SET enabled=0,deleted_at=$1,updated_at=$1 WHERE id=$2", [nowIso(), room.id]);
         sendJson(res, 200, { ok: true, archived: true, historyPreserved: true });
+        return true;
+    }
+
+
+    const imageUpload = route.match(/^\\/api\\/owner\\/(properties|rooms)\\/([^/]+)\\/images$/);
+    if (req.method === "POST" && imageUpload) {
+        const entityType = imageUpload[1] === "properties" ? "property" : "room";
+        const entityId = imageUpload[2];
+        const table = entityType === "property" ? "property_images" : "room_images";
+        const parentColumn = entityType === "property" ? "property_id" : "room_id";
+        const maxImages = entityType === "property" ? 8 : 5;
+        const body = await readJson(req, 46 * 1024 * 1024);
+        const images = parseJsonArray(body.images, "Images", maxImages);
+        if (!images.length) throw new HttpError(400, "Choose at least one image to upload.");
+        const decoded = images.map(image => ({ ...decodeImage(image), primary: image.primary === true }));
+        const uploaded = [];
+        try {
+            for (const image of decoded) {
+                const key = entityType + "/" + entityId + "/" + image.key;
+                await uploadObject(ctx.env || process.env, key, image.buffer, image.mime);
+                uploaded.push({ ...image, key });
+            }
+            await db.transaction(async tx => {
+                const parent = entityType === "property"
+                    ? await propertyOwned(db, entityId, user.id, tx)
+                    : await roomOwned(db, entityId, user.id, tx);
+                const lockTable = entityType === "property" ? "properties" : "rooms";
+                await tx.query("SELECT id FROM " + lockTable + " WHERE id=$1 FOR UPDATE", [parent.id]);
+                const count = await tx.query("SELECT COUNT(*)::int AS count FROM " + table + " WHERE " + parentColumn + "=$1", [entityId]);
+                const makeFirstPrimary = Number(count.rows[0].count) === 0;
+                const requestedPrimary = uploaded.some(image => image.primary);
+                if (requestedPrimary || makeFirstPrimary) {
+                    await tx.query("UPDATE " + table + " SET is_primary=0 WHERE " + parentColumn + "=$1", [entityId]);
+                }
+                for (let index = 0; index < uploaded.length; index++) {
+                    const image = uploaded[index];
+                    await tx.query(
+                        "INSERT INTO " + table + " (id," + parentColumn + ",file_key,mime_type,byte_size,is_primary,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+                        [crypto.randomUUID(), entityId, image.key, image.mime, image.buffer.length,
+                            Number(image.primary || (makeFirstPrimary && index === 0)), nowIso()]
+                    );
+                }
+                if (entityType === "property") await tx.query("UPDATE properties SET updated_at=$1 WHERE id=$2", [nowIso(), parent.id]);
+            });
+        } catch (error) {
+            await Promise.all(uploaded.map(image => deleteObject(ctx.env || process.env, image.key).catch(() => {})));
+            throw error;
+        }
+        sendJson(res, 201, { images: await getImages(db, table, parentColumn, entityId, ctx.env || process.env) });
+        return true;
+    }
+
+    const imageDelete = route.match(/^\\/api\\/owner\\/(properties|rooms)\\/([^/]+)\\/images\\/([^/]+)$/);
+    if (req.method === "DELETE" && imageDelete) {
+        const entityType = imageDelete[1] === "properties" ? "property" : "room";
+        const entityId = imageDelete[2];
+        const imageId = imageDelete[3];
+        const table = entityType === "property" ? "property_images" : "room_images";
+        const parentColumn = entityType === "property" ? "property_id" : "room_id";
+        let fileKey;
+        await db.transaction(async tx => {
+            const parent = entityType === "property"
+                ? await propertyOwned(db, entityId, user.id, tx)
+                : await roomOwned(db, entityId, user.id, tx);
+            await tx.query("SELECT id FROM " + (entityType === "property" ? "properties" : "rooms") + " WHERE id=$1 FOR UPDATE", [parent.id]);
+            const found = await tx.query("SELECT id,file_key,is_primary FROM " + table + " WHERE id=$1 AND " + parentColumn + "=$2", [imageId, entityId]);
+            if (!found.rows.length) throw new HttpError(404, "Image not found.");
+            fileKey = found.rows[0].file_key;
+            await tx.query("DELETE FROM " + table + " WHERE id=$1", [imageId]);
+            if (Number(found.rows[0].is_primary)) {
+                const next = await tx.query("SELECT id FROM " + table + " WHERE " + parentColumn + "=$1 ORDER BY created_at,id LIMIT 1", [entityId]);
+                if (next.rows.length) await tx.query("UPDATE " + table + " SET is_primary=1 WHERE id=$1", [next.rows[0].id]);
+            }
+            if (entityType === "property") await tx.query("UPDATE properties SET updated_at=$1 WHERE id=$2", [nowIso(), parent.id]);
+        });
+        await deleteObject(ctx.env || process.env, fileKey);
+        sendJson(res, 200, { ok: true });
+        return true;
+    }
+
+    const imagePrimary = route.match(/^\\/api\\/owner\\/(properties|rooms)\\/([^/]+)\\/images\\/([^/]+)\\/primary$/);
+    if (req.method === "POST" && imagePrimary) {
+        const entityType = imagePrimary[1] === "properties" ? "property" : "room";
+        const entityId = imagePrimary[2];
+        const imageId = imagePrimary[3];
+        const table = entityType === "property" ? "property_images" : "room_images";
+        const parentColumn = entityType === "property" ? "property_id" : "room_id";
+        await db.transaction(async tx => {
+            const parent = entityType === "property"
+                ? await propertyOwned(db, entityId, user.id, tx)
+                : await roomOwned(db, entityId, user.id, tx);
+            await tx.query("SELECT id FROM " + (entityType === "property" ? "properties" : "rooms") + " WHERE id=$1 FOR UPDATE", [parent.id]);
+            const found = await tx.query("SELECT id FROM " + table + " WHERE id=$1 AND " + parentColumn + "=$2", [imageId, entityId]);
+            if (!found.rows.length) throw new HttpError(404, "Image not found.");
+            await tx.query("UPDATE " + table + " SET is_primary=0 WHERE " + parentColumn + "=$1", [entityId]);
+            await tx.query("UPDATE " + table + " SET is_primary=1 WHERE id=$1", [imageId]);
+            if (entityType === "property") await tx.query("UPDATE properties SET updated_at=$1 WHERE id=$2", [nowIso(), parent.id]);
+        });
+        sendJson(res, 200, { ok: true });
         return true;
     }
 
