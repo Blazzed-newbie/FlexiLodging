@@ -16,7 +16,8 @@
     "test:vercel": "node --test tests/vercel-runtime.test.js tests/postgres-ai.test.js tests/postgres-rate-limit.test.js",
     "test:migration": "npm test",
     "test:storage": "node --test tests/supabase-storage.test.js tests/postgres-owner-properties.test.js",
-    "test:preview": "npm test"
+    "test:preview": "npm test",
+    "test:api": "node --test tests/vercel-runtime.test.js tests/postgres-ai.test.js tests/postgres-rate-limit.test.js tests/supabase-storage.test.js"
   },
   "dependencies": {
     "openai": "^7.66.0",
