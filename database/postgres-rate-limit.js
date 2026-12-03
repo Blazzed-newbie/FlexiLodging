@@ -2,6 +2,10 @@
 
 const crypto = require("node:crypto");
 
+let lastCleanupAt = Date.now();
+const CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const RETAIN_RATE_LIMIT_MS = 48 * 60 * 60 * 1000;
+
 function bucketHash(identity, secret = "") {
     const value = String(identity || "unknown").slice(0, 512);
     return secret
@@ -43,6 +47,17 @@ async function consumeRateLimit(db, {
         [key, route, now, timestamp, windowMs]
     );
     const row = result.rows[0];
+    if (now - lastCleanupAt >= CLEANUP_INTERVAL_MS) {
+        lastCleanupAt = now;
+        try {
+            await db.query("DELETE FROM api_rate_limits WHERE updated_at < $1", [
+                new Date(now - RETAIN_RATE_LIMIT_MS).toISOString()
+            ]);
+        } catch {
+            // Cleanup is best-effort; the current request's atomic limit decision remains authoritative.
+            lastCleanupAt = now - CLEANUP_INTERVAL_MS + 60 * 60 * 1000;
+        }
+    }
     return {
         allowed: Number(row.request_count) <= limit,
         count: Number(row.request_count),
