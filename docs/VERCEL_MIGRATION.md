@@ -41,7 +41,7 @@ Vercel Functions can run Node.js request handlers, but this application currentl
    - Implement an asynchronous PostgreSQL data layer and migrate route handlers deliberately; do not emulate synchronous SQLite semantics over a network database.
    - Add schema migrations and tests for foreign keys, unique constraints, role membership, persistent rate limiting, and inventory concurrency.
 3. **Storage**
-   - Replace local uploads with Supabase Storage objects. Listing photos are public-read to preserve the existing public listing behavior; writes/deletes use a server-only credential after owner authorization.
+   - Replace local uploads with private Supabase Storage objects. Writes/deletes and signed-URL generation use a server-only credential after public eligibility or owner/admin authorization checks.
    - The `flexilodging-images` bucket is created by migration `0004_create_listing_image_bucket.sql` and made private by `0006_make_listing_images_private.sql`, with a 4 MiB per-object limit and JPEG/PNG/WebP allowlist. The owner UI sends one photo per request and caps each photo at 3 MiB so base64 JSON stays below typical Vercel Function request-body limits.
    - API handlers generate one-hour signed URLs only after checking public listing eligibility or authenticated owner/admin access. The bucket itself is not publicly readable.
 - Migration `0005_persistent_rate_limits.sql` creates a server-only rate-limit table with RLS enabled and no client policies. Sign-in attempts and Flexi AI calls use atomic PostgreSQL counters shared across serverless instances.
