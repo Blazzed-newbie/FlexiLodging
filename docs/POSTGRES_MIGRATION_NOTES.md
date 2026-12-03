@@ -51,4 +51,4 @@ A network PostgreSQL client is asynchronous. Do not create a fake synchronous ad
 
 ## Schema status
 
-The SQL migration is a starting schema derived from the current SQLite schema and migrations 2–4. It has been committed to the isolated migration branch but has **not** been applied to any Supabase project. Review and test it against a fresh disposable PostgreSQL database before using it for any data import.
+The PostgreSQL schema and reference seed have been applied to the dedicated Supabase project `fqovebwlcfumachevjcr` in Mumbai. Migrations 0001–0007 are applied, including RLS on all 19 public tables, the private listing-image bucket, persistent rate-limit storage, and foreign-key lookup indexes. The project currently contains 16 destinations and 20 amenities; application data tables remain empty because the user explicitly deferred data import. Do not treat this as a completed production data migration.
