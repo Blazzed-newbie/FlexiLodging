@@ -20,6 +20,9 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] Owner booking confirmation and availability block creation lock the room inventory row before checking availability.
 - [x] PostgreSQL administrator overview/profile/password, owner verification, user list/status, property list/detail/decision, booking list, reports, and audit logging authored in `routes/postgres-admin.js`.
 - [x] PostgreSQL owner dashboard, estimated earnings, profile updates, and password changes authored in `routes/postgres-owner-core.js`.
+- [x] PostgreSQL owner property list/detail/create/update/activation/submission/archive and room list/create/update/archive authored in `routes/postgres-owner-properties.js`.
+- [x] Server-only Supabase Storage upload/delete helper and owner property/room image upload/delete/primary-image handlers authored; images use a public bucket and server-side service credentials.
+- [x] Supabase public image URLs used by public listing/detail and administrator listing/detail handlers.
 
 ## Still SQLite-backed / not yet migrated
 
@@ -34,10 +37,10 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 ### Owner
 - [x] Dashboard and earnings (isolated handlers; not yet wired into Vercel)
 - [x] Owner profile and password changes (isolated handlers; not yet wired into Vercel)
-- [ ] Property list, create, update, activation, submission
-- [ ] Property image upload, deletion, and primary-image selection
-- [ ] Room list, create, update
-- [ ] Room image upload, deletion, and primary-image selection
+- [x] Property list, create, update, activation, submission, archive (isolated handlers; not yet wired into Vercel)
+- [x] Property image upload, deletion, and primary-image selection via Supabase Storage (isolated handlers; not yet wired into Vercel)
+- [x] Room list, create, update, archive (isolated handlers; not yet wired into Vercel)
+- [x] Room image upload, deletion, and primary-image selection via Supabase Storage (isolated handlers; not yet wired into Vercel)
 - [x] Owner bookings, booking status transitions, availability calendar, and availability blocks (isolated handlers; not yet wired into Vercel)
 - [x] Review list and owner replies (isolated handlers; not yet wired into Vercel)
 
@@ -52,7 +55,7 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 ### Platform services
 - [ ] Flexi AI route using PostgreSQL property search
 - [ ] Persistent rate limiting suitable for serverless instances
-- [ ] Supabase Storage upload/read/delete flow with ownership and publication visibility checks
+- [x] Supabase Storage upload/read/delete flow with owner checks and public listing-image URLs (isolated handlers; needs deployment secrets and end-to-end verification)
 - [ ] Vercel serverless API entrypoint and static frontend routing
 - [ ] Health endpoint that checks database connectivity without exposing secrets
 - [ ] Production-safe database pool lifecycle and connection limits
