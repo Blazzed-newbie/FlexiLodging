@@ -168,3 +168,56 @@ test("owner onboarding adds owner role and upserts the owner profile transaction
     assert.equal(calls.filter(call => call.sql.startsWith("UPDATE users")).length, 1);
     assert.equal(calls.filter(call => call.sql.includes("INSERT INTO owner_profiles")).length, 1);
 });
+
+test("PostgreSQL admin bootstrap creates a role and verifiable password hash", async () => {
+    const calls = [];
+    const state = { user: null, roles: [] };
+    const database = {
+        async query(sql, values = []) {
+            calls.push({ sql, values });
+            if (sql.startsWith("SELECT id, role FROM users")) {
+                return { rows: state.user ? [{ id: state.user.id, role: state.user.role }] : [] };
+            }
+            if (sql.startsWith("SELECT role FROM user_roles")) {
+                return { rows: state.roles.map(role => ({ role })) };
+            }
+            return { rows: [], rowCount: 1 };
+        },
+        async transaction(callback) {
+            return callback({ query: async (sql, values = []) => {
+                calls.push({ sql, values });
+                if (sql.startsWith("INSERT INTO users")) {
+                    state.user = { id: values[0], role: "admin", password_hash: values[3] };
+                }
+                if (sql.startsWith("INSERT INTO user_roles")) state.roles.push("admin");
+                return { rows: [], rowCount: 1 };
+            } });
+        }
+    };
+    const auth = createAuthRepository(database);
+    const result = await auth.bootstrapAdmin({
+        FLEXILODGING_ADMIN_EMAIL: "admin@example.test",
+        FLEXILODGING_ADMIN_PASSWORD: "Strong-Admin-Password-123",
+        FLEXILODGING_ADMIN_NAME: "Test Administrator"
+    });
+    assert.deepEqual(result, { created: true, skipped: false });
+    assert.deepEqual(state.roles, ["admin"]);
+    assert.equal(verifyPassword("Strong-Admin-Password-123", state.user.password_hash), true);
+    assert.equal(calls.some(call => call.sql.includes("INSERT INTO users")), true);
+});
+
+test("PostgreSQL admin bootstrap refuses to elevate an existing traveller", async () => {
+    const database = {
+        async query(sql) {
+            if (sql.startsWith("SELECT id, role FROM users")) return { rows: [{ id: "u1", role: "traveller" }] };
+            if (sql.startsWith("SELECT role FROM user_roles")) return { rows: [{ role: "traveller" }] };
+            return { rows: [] };
+        },
+        async transaction(callback) { return callback({ query: async () => ({ rows: [] }) }); }
+    };
+    const auth = createAuthRepository(database);
+    await assert.rejects(auth.bootstrapAdmin({
+        FLEXILODGING_ADMIN_EMAIL: "traveller@example.test",
+        FLEXILODGING_ADMIN_PASSWORD: "Strong-Admin-Password-123"
+    }), /already belongs to a non-administrator/);
+});
