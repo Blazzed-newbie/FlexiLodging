@@ -32,6 +32,8 @@ function clientKey(req, email) {
 
 async function handlePostgresAuth(req, res, ctx, url) {
     const auth = repository(ctx);
+    if (!ctx.adminBootstrapPromise) ctx.adminBootstrapPromise = auth.bootstrapAdmin(ctx.env || process.env);
+    await ctx.adminBootstrapPromise;
     const secureCookie = ctx.secureCookie !== false;
 
     if (req.method === "GET" && url.pathname === "/api/auth/me") {
