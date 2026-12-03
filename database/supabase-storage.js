@@ -1,0 +1,82 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const { HttpError } = require("../api-utils");
+
+const IMAGE_LIMIT = 4 * 1024 * 1024;
+
+function storageConfig(env = process.env) {
+    const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/$/, "");
+    const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    const bucket = String(env.SUPABASE_STORAGE_BUCKET || "flexilodging-images").trim();
+    if (!baseUrl || !serviceKey || !bucket) {
+        throw new HttpError(503, "Image storage is not configured yet. Ask an administrator to finish the Supabase Storage setup.");
+    }
+    return { baseUrl, serviceKey, bucket };
+}
+
+function decodeImage(image) {
+    if (!image || typeof image !== "object" || Array.isArray(image)) throw new HttpError(400, "An image upload is invalid.");
+    const mime = typeof image.mimeType === "string" ? image.mimeType.trim() : "";
+    const signatures = {
+        "image/jpeg": buffer => buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff,
+        "image/png": buffer => buffer.length > 8 && buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])),
+        "image/webp": buffer => buffer.length > 12 && buffer.toString("ascii",0,4) === "RIFF" && buffer.toString("ascii",8,12) === "WEBP"
+    };
+    if (!signatures[mime]) throw new HttpError(400, "Only JPEG, PNG, and WebP images are accepted.");
+    const encoded = String(image.data || "").replace(/^data:image\/(?:jpeg|png|webp);base64,/i, "");
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded) || encoded.length > Math.ceil(IMAGE_LIMIT * 1.4)) {
+        throw new HttpError(400, "An uploaded image is invalid or too large.");
+    }
+    const buffer = Buffer.from(encoded, "base64");
+    if (!buffer.length || buffer.length > IMAGE_LIMIT || !signatures[mime](buffer)) {
+        throw new HttpError(400, "An uploaded image is invalid or exceeds the 4 MB limit.");
+    }
+    const extension = { "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp" }[mime];
+    return { buffer, mime, key: crypto.randomUUID() + "." + extension };
+}
+
+function objectPath(value) {
+    return String(value).split("/").map(segment => encodeURIComponent(segment)).join("/");
+}
+
+async function storageRequest(env, method, path, body, contentType) {
+    const config = storageConfig(env);
+    const response = await fetch(config.baseUrl + "/storage/v1/" + path, {
+        method,
+        headers: {
+            apikey: config.serviceKey,
+            Authorization: "Bearer " + config.serviceKey,
+            ...(contentType ? { "Content-Type": contentType } : {}),
+            ...(method === "POST" && path.startsWith("object/") ? { "x-upsert": "false" } : {})
+        },
+        body
+    });
+    if (!response.ok) {
+        const detail = (await response.text()).slice(0, 500);
+        const error = new Error("Supabase Storage request failed (" + response.status + "): " + detail);
+        error.status = response.status;
+        throw error;
+    }
+    return response;
+}
+
+async function uploadObject(env, key, buffer, mime) {
+    const config = storageConfig(env);
+    const path = "object/" + encodeURIComponent(config.bucket) + "/" + objectPath(key);
+    await storageRequest(env, "POST", path, buffer, mime);
+    return publicObjectUrl(env, key);
+}
+
+async function deleteObject(env, key) {
+    const config = storageConfig(env);
+    const path = "object/" + encodeURIComponent(config.bucket);
+    await storageRequest(env, "DELETE", path, JSON.stringify({ prefixes: [key] }), "application/json");
+}
+
+function publicObjectUrl(env, key) {
+    const config = storageConfig(env);
+    return config.baseUrl + "/storage/v1/object/public/" + encodeURIComponent(config.bucket) + "/" + objectPath(key);
+}
+
+module.exports = { IMAGE_LIMIT, storageConfig, decodeImage, uploadObject, deleteObject, publicObjectUrl };
