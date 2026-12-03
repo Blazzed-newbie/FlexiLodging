@@ -23,7 +23,8 @@ Vercel Functions can run Node.js request handlers, but this application currentl
 
 ## Target architecture
 
-- Vercel: static frontend and Node.js Functions for API routes.
+- Vercel: static frontend and a Node.js catch-all Function at `api/[...path].js` for API routes.
+- PostgreSQL access from serverless Functions uses the Supabase shared transaction pooler (port 6543), with a one-connection per-instance pool. Use the connection URI copied from the Supabase Connect dialog; do not construct the pooler hostname or username manually.
 - Supabase PostgreSQL: durable relational data for users, roles, sessions, owner profiles, properties, rooms, inventory, bookings, reviews, payment records, and audit events.
 - Supabase Storage: durable property and room image objects in a public-read listing-image bucket; uploads and deletes are performed only by the trusted server.
 - Preserve the existing custom scrypt password-hash format and verify it against PostgreSQL records; do not require plaintext passwords or force password resets solely for the database migration.
@@ -38,14 +39,16 @@ Vercel Functions can run Node.js request handlers, but this application currentl
    - Define a safe export/import process for users, password hashes, sessions, and business data. Do not assume Render's ephemeral SQLite file is recoverable; investigate backups and available local copies first.
 2. **Database layer**
    - Implement an asynchronous PostgreSQL data layer and migrate route handlers deliberately; do not emulate synchronous SQLite semantics over a network database.
-   - Add schema migrations and tests for foreign keys, unique constraints, role membership, and inventory concurrency.
+   - Add schema migrations and tests for foreign keys, unique constraints, role membership, persistent rate limiting, and inventory concurrency.
 3. **Storage**
    - Replace local uploads with Supabase Storage objects. Listing photos are public-read to preserve the existing public listing behavior; writes/deletes use a server-only credential after owner authorization.
    - The `flexilodging-images` bucket is created by migration `0004_create_listing_image_bucket.sql`, with a 4 MiB per-object limit and JPEG/PNG/WebP allowlist. The owner UI sends one photo per request and caps each photo at 3 MiB so base64 JSON stays below typical Vercel Function request-body limits.
+- Migration `0005_persistent_rate_limits.sql` creates a server-only rate-limit table with RLS enabled and no client policies. Sign-in attempts and Flexi AI calls use atomic PostgreSQL counters shared across serverless instances.
+- The Vercel runtime reads `DATABASE_URL` (or `POSTGRES_URL`) and keeps a small warm-instance pool. Set this to the Supabase transaction-pooler URI, not the direct connection or session-pooler URI.
    - Configure `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and optional `SUPABASE_STORAGE_BUCKET=flexilodging-images` only in server-side deployment environments. Never use the service credential in browser code or commit it.
    - Verify upload, primary-image selection, deletion, and public visibility rules.
 4. **Vercel runtime**
-   - Add explicit Vercel Function entrypoints and routing for all existing `/api/*` endpoints.
+   - A catch-all Vercel Function entrypoint and dispatch layer are now authored in `api/[...path].js` and `database/vercel-runtime.js`; all migrated PostgreSQL handlers are connected to the dispatcher. Run preview smoke tests before considering this phase complete.
    - Serve the existing HTML/CSS/JS assets as static files; do not treat browser entry scripts as server functions.
    - Remove reliance on process-lifetime server startup and local writable filesystem state in the Vercel runtime.
 5. **Verification**
