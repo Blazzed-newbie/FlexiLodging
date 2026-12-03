@@ -256,6 +256,13 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
         const timestamp = nowIso();
         await db.transaction(async tx => {
             const current = await propertyOwned(db, propertyMatch[1], user.id, tx);
+            const incompatibleRooms = await tx.query(
+                "SELECT COUNT(*)::int AS count FROM rooms WHERE property_id=$1 AND deleted_at IS NULL AND (max_adults+max_children)>$2",
+                [current.id, fields.maxGuestCapacity]
+            );
+            if (Number(incompatibleRooms.rows[0].count)) {
+                throw new HttpError(409, "Property guest capacity cannot be lower than the occupancy of an existing room.");
+            }
             const status = body.submit === true || ["published", "rejected"].includes(current.listing_status)
                 ? "pending_approval" : current.listing_status;
             await tx.query(
@@ -353,6 +360,7 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
         let updated;
         await db.transaction(async tx => {
             const room = await roomOwned(db, roomMatch[1], user.id, tx);
+            await tx.query("SELECT id FROM rooms WHERE id=$1 FOR UPDATE", [room.id]);
             const property = await propertyOwned(db, room.property_id, user.id, tx);
             if (fields.maxAdults + fields.maxChildren > Number(property.max_guest_capacity)) throw new HttpError(400, "Room occupancy cannot exceed the property guest capacity.");
             await assertInventoryNotReduced(tx, room, fields.unitCount);
