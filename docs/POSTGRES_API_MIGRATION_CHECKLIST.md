@@ -21,9 +21,9 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] PostgreSQL administrator overview/profile/password, owner verification, user list/status, property list/detail/decision, booking list, reports, and audit logging authored in `routes/postgres-admin.js`.
 - [x] PostgreSQL owner dashboard, estimated earnings, profile updates, and password changes authored in `routes/postgres-owner-core.js`.
 - [x] PostgreSQL owner property list/detail/create/update/activation/submission/archive and room list/create/update/archive authored in `routes/postgres-owner-properties.js`.
-- [x] Server-only Supabase Storage upload/delete helper and owner property/room image upload/delete/primary-image handlers authored; images use a public bucket and server-side service credentials.
+- [x] Server-only Supabase Storage upload/delete/signed-URL helper and owner property/room image upload/delete/primary-image handlers authored; images use a private bucket and server-side service credentials.
 - [x] Supabase public image URLs used by public listing/detail and administrator listing/detail handlers.
-- [x] Supabase Storage bucket `flexilodging-images` created and verified in the dedicated Supabase project (public reads, 4 MiB object limit, JPEG/PNG/WebP allowlist; owner UI caps each upload at 3 MiB).
+- [x] Supabase Storage bucket `flexilodging-images` created and verified in the dedicated Supabase project (private bucket, 4 MiB object limit, JPEG/PNG/WebP allowlist; owner UI caps each upload at 3 MiB; one-hour signed URLs).
 - [x] PostgreSQL-backed Flexi AI search authored and wired to the existing Responses API tool loop in `routes/postgres-ai.js`.
 - [x] Persistent PostgreSQL rate limiter authored and applied as migration `0005_persistent_rate_limits.sql`; RLS enabled and no client policies.
 - [x] Vercel catch-all API Function and PostgreSQL dispatch layer authored in `api/[...path].js` and `database/vercel-runtime.js`.
@@ -61,7 +61,7 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 ### Platform services
 - [x] Flexi AI route using PostgreSQL property search (authored; requires OPENAI_API_KEY and OPENAI_MODEL for live AI responses)
 - [x] Persistent rate limiting suitable for serverless instances (authored and schema applied)
-- [x] Supabase Storage bucket and upload/read/delete flow with owner checks and public listing-image URLs (requires deployment secrets and end-to-end verification)
+- [x] Supabase Storage private bucket and upload/read/delete flow with owner checks and time-limited signed image URLs (requires deployment secrets and end-to-end verification)
 - [x] Vercel serverless API entrypoint and static frontend routing (authored; requires Preview smoke tests)
 - [x] Health endpoint that checks database connectivity without exposing secrets
 - [x] Production-safe database pool lifecycle and connection limits (serverless pool configured; requires live connection test)
