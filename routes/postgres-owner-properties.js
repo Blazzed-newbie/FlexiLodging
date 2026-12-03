@@ -404,6 +404,7 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
                 const count = await tx.query("SELECT COUNT(*)::int AS count FROM " + table + " WHERE " + parentColumn + "=$1", [entityId]);
                 const makeFirstPrimary = Number(count.rows[0].count) === 0;
                 const requestedPrimary = uploaded.some(image => image.primary);
+                const requestedPrimaryIndex = uploaded.findIndex(image => image.primary);
                 if (requestedPrimary || makeFirstPrimary) {
                     await tx.query("UPDATE " + table + " SET is_primary=0 WHERE " + parentColumn + "=$1", [entityId]);
                 }
@@ -412,7 +413,7 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
                     await tx.query(
                         "INSERT INTO " + table + " (id," + parentColumn + ",file_key,mime_type,byte_size,is_primary,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
                         [crypto.randomUUID(), entityId, image.key, image.mime, image.buffer.length,
-                            Number(image.primary || (makeFirstPrimary && index === 0)), nowIso()]
+                            Number(requestedPrimary ? index === requestedPrimaryIndex : makeFirstPrimary && index === 0), nowIso()]
                     );
                 }
                 if (entityType === "property") await tx.query("UPDATE properties SET updated_at=$1 WHERE id=$2", [nowIso(), parent.id]);
