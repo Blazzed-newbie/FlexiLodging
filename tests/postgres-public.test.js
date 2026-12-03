@@ -68,3 +68,13 @@ test("PostgreSQL property detail returns 404 for unpublished or missing listings
         /Published property not found/
     );
 });
+
+
+test("PostgreSQL public discovery handler leaves booking endpoints for booking handler", async () => {
+    const ctx = { db: { async query() { throw new Error("public discovery must not query booking routes"); } } };
+    const res = response();
+    assert.equal(
+        await handlePostgresPublic({ method: "POST" }, res, ctx, new URL("https://example.test/api/public/bookings")),
+        false
+    );
+});
