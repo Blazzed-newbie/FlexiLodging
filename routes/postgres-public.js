@@ -1,6 +1,7 @@
 "use strict";
 
 const { HttpError, sendJson, parsePage, validDate } = require("../api-utils");
+const { publicObjectUrl } = require("../database/supabase-storage");
 
 function numberParam(url, name, min, max) {
     const raw = url.searchParams.get(name);
@@ -43,7 +44,7 @@ WHERE p.listing_status = 'published' AND p.is_active = 1 AND p.deleted_at IS NUL
   AND EXISTS (SELECT 1 FROM rooms er WHERE er.property_id = p.id AND er.enabled = 1 AND er.deleted_at IS NULL)
 `;
 
-function mapProperty(row, includeRooms) {
+function mapProperty(row, includeRooms, env = process.env) {
     const images = Array.isArray(row.images) ? row.images : [];
     const property = {
         id: row.id, name: row.name, propertyType: row.property_type, description: row.description,
@@ -55,7 +56,7 @@ function mapProperty(row, includeRooms) {
         houseRules: row.house_rules, ownerName: row.owner_name, businessName: row.business_name,
         hasCoordinates: row.latitude != null && row.longitude != null && Number(row.latitude) >= -90 &&
             Number(row.latitude) <= 90 && Number(row.longitude) >= -180 && Number(row.longitude) <= 180,
-        images: images.map(image => ({ ...image, isPrimary: Boolean(image.isPrimary) })),
+        images: images.map(image => ({ ...image, isPrimary: Boolean(image.isPrimary), url: publicObjectUrl(env, image.fileKey) })),
         amenities: Array.isArray(row.amenities) ? row.amenities : [],
         coverImage: images.length ? images[0].url : null
     };
@@ -143,7 +144,7 @@ async function handlePostgresPublic(req, res, ctx, url) {
         const where = clauses.length ? " AND " + clauses.join(" AND ") : "";
         const count = await db.query("SELECT COUNT(*)::int AS count FROM properties p JOIN destinations d ON d.id=p.destination_id JOIN users u ON u.id=p.owner_user_id JOIN owner_profiles op ON op.user_id=u.id WHERE p.listing_status='published' AND p.is_active=1 AND p.deleted_at IS NULL AND op.verification_status='verified' AND u.account_status='active' AND EXISTS (SELECT 1 FROM rooms er WHERE er.property_id=p.id AND er.enabled=1 AND er.deleted_at IS NULL)" + where, values);
         const rows = await db.query(BASE_SELECT + where + " ORDER BY p.updated_at DESC LIMIT $" + (values.length+1) + " OFFSET $" + (values.length+2), [...values, limit, offset]);
-        sendJson(res, 200, { data: rows.rows.map(row => mapProperty(row, false)), total: Number(count.rows[0].count), page, limit });
+        sendJson(res, 200, { data: rows.rows.map(row => mapProperty(row, false, ctx.env || process.env)), total: Number(count.rows[0].count), page, limit });
         return true;
     }
 
@@ -161,9 +162,9 @@ async function handlePostgresPublic(req, res, ctx, url) {
             id:room.id, propertyId:room.property_id, name:room.name, description:room.description,
             roomType:room.room_type, maxAdults:room.max_adults, maxChildren:room.max_children,
             unitCount:room.unit_count, nightlyPriceNpr:room.nightly_price_npr, enabled:Boolean(room.enabled),
-            amenities:room.amenities, images:room.images.map(image=>({...image,isPrimary:Boolean(image.isPrimary)})), deleted:false
+            amenities:room.amenities, images:room.images.map(image=>({...image,isPrimary:Boolean(image.isPrimary),url:publicObjectUrl(ctx.env || process.env,image.fileKey)})), deleted:false
         }));
-        sendJson(res, 200, { property: mapProperty(row, true) });
+        sendJson(res, 200, { property: mapProperty(row, true, ctx.env || process.env) });
         return true;
     }
 
