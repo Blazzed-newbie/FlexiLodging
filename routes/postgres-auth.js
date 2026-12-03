@@ -5,10 +5,7 @@ const {
     cookieValue, hasRole, requiredString, validEmail, validPhone
 } = require("../api-utils");
 const { createAuthRepository } = require("../database/postgres-auth");
-
-const loginAttempts = new Map();
-const MAX_ATTEMPTS = 12;
-const WINDOW_MS = 15 * 60 * 1000;
+const { consumeRateLimit } = require("../database/postgres-rate-limit");
 
 function repository(ctx) {
     if (!ctx.authRepository) ctx.authRepository = createAuthRepository(ctx.db);
@@ -87,20 +84,15 @@ async function handlePostgresAuth(req, res, ctx, url) {
         const adminOnly = url.pathname === "/api/auth/admin-login";
         const body = await readJson(req);
         const email = validEmail(body.email);
-        const key = clientKey(req, email);
-        const current = loginAttempts.get(key);
-        if (current && Date.now() - current.startedAt < WINDOW_MS && current.count >= MAX_ATTEMPTS) {
-            throw new HttpError(429, "Too many sign-in attempts. Please wait 15 minutes and try again.");
-        }
+        const loginLimit = await consumeRateLimit(ctx.db, {
+            req, user: { id: "login:" + clientKey(req, email) }, route: "auth-login",
+            limit: 12, windowMs: 15 * 60 * 1000, env: ctx.env || process.env
+        });
+        if (!loginLimit.allowed) throw new HttpError(429, "Too many sign-in attempts. Please wait 15 minutes and try again.");
         const password = typeof body.password === "string" ? body.password : "";
         const account = await auth.login({ email, password, adminOnly });
-        if (!account) {
-            if (!current || Date.now() - current.startedAt >= WINDOW_MS) loginAttempts.set(key, { startedAt: Date.now(), count: 1 });
-            else current.count++;
-            throw new HttpError(401, adminOnly ? "Administrator ID or password is incorrect." : "Email or password is incorrect.");
-        }
+        if (!account) throw new HttpError(401, adminOnly ? "Administrator ID or password is incorrect." : "Email or password is incorrect.");
         if (account.suspended) throw new HttpError(403, "This account is suspended. Contact the site administrator.");
-        loginAttempts.delete(key);
         const user = await auth.getSessionUser(account.token);
         sendJson(res, 200, { user: publicUser(user) }, { "Set-Cookie": sessionCookie(account.token, secureCookie) });
         return true;
