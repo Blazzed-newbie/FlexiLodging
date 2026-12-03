@@ -245,7 +245,7 @@ function validateHistory(value) {
     });
 }
 
-async function runFlexiAi({ client, db, history, message, model }) {
+async function runFlexiAi({ client, db, history, message, model, searchProperties = searchPublicProperties }) {
     const input = [
         ...history,
         { role: "user", content: message }
@@ -282,7 +282,7 @@ async function runFlexiAi({ client, db, history, message, model }) {
 
                 let result;
                 try {
-                    result = searchPublicProperties(db, filters);
+                    result = await searchProperties(db, filters);
                 } catch (error) {
                     console.error("Flexi AI database search failed", { name: error && error.name || "Error", code: error && error.code || null });
                     throw new HttpError(500, "Flexi AI could not complete the property search.");
@@ -384,6 +384,8 @@ module.exports = {
     runFlexiAi,
     readOpenAiConfiguration,
     normalizeSearchArguments,
+    validateHistory,
+    safeAiError,
     SEARCH_PUBLIC_PROPERTIES_TOOL,
     MAX_TOOL_ROUNDS,
     _resetRateLimitsForTests() { rateLimits.clear(); }
