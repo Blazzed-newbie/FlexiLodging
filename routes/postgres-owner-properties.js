@@ -377,7 +377,7 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
     }
 
 
-    const imageUpload = route.match(/^\\/api\\/owner\\/(properties|rooms)\\/([^/]+)\\/images$/);
+    const imageUpload = route.match(/^\/api\/owner\/(properties|rooms)\/([^/]+)\/images$/);
     if (req.method === "POST" && imageUpload) {
         const entityType = imageUpload[1] === "properties" ? "property" : "room";
         const entityId = imageUpload[2];
@@ -426,7 +426,7 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
         return true;
     }
 
-    const imageDelete = route.match(/^\\/api\\/owner\\/(properties|rooms)\\/([^/]+)\\/images\\/([^/]+)$/);
+    const imageDelete = route.match(/^\/api\/owner\/(properties|rooms)\/([^/]+)\/images\/([^/]+)$/);
     if (req.method === "DELETE" && imageDelete) {
         const entityType = imageDelete[1] === "properties" ? "property" : "room";
         const entityId = imageDelete[2];
@@ -454,7 +454,7 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
         return true;
     }
 
-    const imagePrimary = route.match(/^\\/api\\/owner\\/(properties|rooms)\\/([^/]+)\\/images\\/([^/]+)\\/primary$/);
+    const imagePrimary = route.match(/^\/api\/owner\/(properties|rooms)\/([^/]+)\/images\/([^/]+)\/primary$/);
     if (req.method === "POST" && imagePrimary) {
         const entityType = imagePrimary[1] === "properties" ? "property" : "room";
         const entityId = imagePrimary[2];
