@@ -10,13 +10,17 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] PostgreSQL admin bootstrap with protection against elevating an existing non-admin account.
 - [x] PostgreSQL auth HTTP handlers authored in `routes/postgres-auth.js`.
 - [x] Unit tests for repository transactions, password compatibility, owner onboarding, and admin bootstrap.
+- [x] PostgreSQL session authorization helper for async route handlers.
+- [x] PostgreSQL public destination listing, property search (text, amenity, price, guest capacity, map bounds, pagination, and date availability filters), and property detail handlers authored in `routes/postgres-public.js`.
+- [x] PostgreSQL owner review listing and reply handlers authored in `routes/postgres-reviews.js`.
+- [x] Unit tests authored for public discovery and owner review routes.
 
 ## Still SQLite-backed / not yet migrated
 
 ### Public and traveller
-- [ ] `GET /api/public/destinations`
-- [ ] `GET /api/public/properties` including text filters, amenities, price, guest capacity, map bounds, pagination, and date availability
-- [ ] `GET /api/public/properties/:id`
+- [x] `GET /api/public/destinations` (isolated handler; not yet wired into Vercel)
+- [x] `GET /api/public/properties` including text filters, amenities, price, guest capacity, map bounds, pagination, and date availability (isolated handler; not yet wired into Vercel)
+- [x] `GET /api/public/properties/:id` (isolated handler; not yet wired into Vercel)
 - [ ] `POST /api/public/bookings`
 - [ ] `POST /api/public/bookings/:reference/cancel`
 - [ ] `POST /api/public/bookings/:reference/review`
@@ -29,7 +33,7 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [ ] Room list, create, update
 - [ ] Room image upload, deletion, and primary-image selection
 - [ ] Owner bookings, booking status transitions, availability calendar, and availability blocks
-- [ ] Review list and owner replies
+- [x] Review list and owner replies (isolated handlers; not yet wired into Vercel)
 
 ### Admin
 - [ ] Overview and admin profile/password
