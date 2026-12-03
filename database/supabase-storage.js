@@ -48,7 +48,7 @@ async function storageRequest(env, method, path, body, contentType) {
             apikey: config.serviceKey,
             Authorization: "Bearer " + config.serviceKey,
             ...(contentType ? { "Content-Type": contentType } : {}),
-            ...(method === "POST" && path.startsWith("object/") ? { "x-upsert": "false" } : {})
+            ...(method === "POST" && path.startsWith("object/") && !path.startsWith("object/sign/") ? { "x-upsert": "false" } : {})
         },
         body
     });
