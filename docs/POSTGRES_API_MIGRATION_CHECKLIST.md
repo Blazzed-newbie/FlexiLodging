@@ -16,6 +16,8 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] PostgreSQL public booking creation, guest cancellation, and completed-stay review handlers authored in `routes/postgres-public-bookings.js`.
 - [x] Public booking transaction locks the selected room row with `FOR UPDATE` before checking nightly inventory.
 - [x] Unit tests authored for public discovery, booking inventory locking, and owner review routes.
+- [x] PostgreSQL owner booking list/detail/status handlers, availability calendar, and availability block create/delete handlers authored in `routes/postgres-bookings.js`.
+- [x] Owner booking confirmation and availability block creation lock the room inventory row before checking availability.
 
 ## Still SQLite-backed / not yet migrated
 
@@ -34,7 +36,7 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [ ] Property image upload, deletion, and primary-image selection
 - [ ] Room list, create, update
 - [ ] Room image upload, deletion, and primary-image selection
-- [ ] Owner bookings, booking status transitions, availability calendar, and availability blocks
+- [x] Owner bookings, booking status transitions, availability calendar, and availability blocks (isolated handlers; not yet wired into Vercel)
 - [x] Review list and owner replies (isolated handlers; not yet wired into Vercel)
 
 ### Admin
