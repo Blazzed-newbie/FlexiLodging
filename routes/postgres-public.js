@@ -106,7 +106,7 @@ async function handlePostgresPublic(req, res, ctx, url) {
         const minPrice = numberParam(url, "minPriceNpr", 0, 1000000000);
         const maxPrice = numberParam(url, "maxPriceNpr", 0, 1000000000);
         if (minPrice != null && maxPrice != null && minPrice > maxPrice) throw new HttpError(400, "The minimum price cannot exceed the maximum price.");
-        if (minPrice != null) { values.push(minPrice); clauses.push("EXISTS (SELECT 1 FROM rooms mr WHERE mr.property_id=p.id AND mr.enabled=1 AND mr.deleted_at IS NULL AND mr.nightly_price_npr >= $" + values.length + ")"); }
+        if (minPrice != null) { values.push(minPrice); clauses.push("NOT EXISTS (SELECT 1 FROM rooms mr WHERE mr.property_id=p.id AND mr.enabled=1 AND mr.deleted_at IS NULL AND mr.nightly_price_npr < $" + values.length + ")"); }
         if (maxPrice != null) { values.push(maxPrice); clauses.push("EXISTS (SELECT 1 FROM rooms xr WHERE xr.property_id=p.id AND xr.enabled=1 AND xr.deleted_at IS NULL AND xr.nightly_price_npr <= $" + values.length + ")"); }
 
         const minLat = numberParam(url, "minLat", -90, 90), maxLat = numberParam(url, "maxLat", -90, 90);
