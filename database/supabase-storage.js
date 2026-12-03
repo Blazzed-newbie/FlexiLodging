@@ -7,12 +7,15 @@ const IMAGE_LIMIT = 3 * 1024 * 1024;
 
 function storageConfig(env = process.env) {
     const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/$/, "");
-    const serviceKey = String(env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    const secretKey = String(env.SUPABASE_SECRET_KEY || "").trim();
+    const serviceRoleKey = String(env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    const apiKey = secretKey || serviceRoleKey;
+    const legacyAuthorization = !secretKey && Boolean(serviceRoleKey);
     const bucket = String(env.SUPABASE_STORAGE_BUCKET || "flexilodging-images").trim();
-    if (!baseUrl || !serviceKey || !bucket) {
+    if (!baseUrl || !apiKey || !bucket) {
         throw new HttpError(503, "Image storage is not configured yet. Ask an administrator to finish the Supabase Storage setup.");
     }
-    return { baseUrl, serviceKey, bucket };
+    return { baseUrl, apiKey, legacyAuthorization, bucket };
 }
 
 function decodeImage(image) {
@@ -45,8 +48,8 @@ async function storageRequest(env, method, path, body, contentType) {
     const response = await fetch(config.baseUrl + "/storage/v1/" + path, {
         method,
         headers: {
-            apikey: config.serviceKey,
-            Authorization: "Bearer " + config.serviceKey,
+            apikey: config.apiKey,
+            ...(config.legacyAuthorization ? { Authorization: "Bearer " + config.apiKey } : {}),
             ...(contentType ? { "Content-Type": contentType } : {}),
             ...(method === "POST" && path.startsWith("object/") && !path.startsWith("object/sign/") ? { "x-upsert": "false" } : {})
         },
