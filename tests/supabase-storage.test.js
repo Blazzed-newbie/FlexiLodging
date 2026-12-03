@@ -45,3 +45,27 @@ test("private Storage signed URL uses server credentials and an expiry", async (
         global.fetch = originalFetch;
     }
 });
+
+
+test("modern Supabase secret key is sent as apikey without legacy bearer authorization", async () => {
+    const originalFetch = global.fetch;
+    let headers;
+    global.fetch = async (_url, options) => {
+        headers = options.headers;
+        return new Response(JSON.stringify({
+            signedURL: "/object/sign/flexilodging-images/photo.jpg?token=temporary"
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+    };
+    try {
+        await signedObjectUrl({
+            SUPABASE_URL: "https://project.supabase.co",
+            SUPABASE_SECRET_KEY: "sb_secret_example",
+            SUPABASE_SERVICE_ROLE_KEY: "legacy-service-role-should-not-be-used",
+            SUPABASE_STORAGE_BUCKET: "flexilodging-images"
+        }, "photo.jpg");
+        assert.equal(headers.apikey, "sb_secret_example");
+        assert.equal(headers.Authorization, undefined);
+    } finally {
+        global.fetch = originalFetch;
+    }
+});
