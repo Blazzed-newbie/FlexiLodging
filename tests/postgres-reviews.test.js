@@ -52,9 +52,12 @@ test("owner review reply is scoped to the signed-in owner's property", async () 
     const res = response();
     const req = {
         method: "POST", headers: { cookie: "flexilodging_session=plain-session-token" },
-        async on() {}
+        on(event, callback) {
+            if (event === "data") queueMicrotask(() => callback(Buffer.from(JSON.stringify({ response: "Thank you for visiting!" }))));
+            if (event === "end") queueMicrotask(callback);
+            return this;
+        }
     };
-    req[Symbol.asyncIterator] = async function* () { yield Buffer.from(JSON.stringify({ response: "Thank you for visiting!" })); };
     await handlePostgresReviews(req, res, { db }, new URL("https://example.test/api/owner/reviews/review-1/reply"));
     assert.equal(res.status, 200);
     assert.equal(res.body.ok, true);
