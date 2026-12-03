@@ -23,11 +23,11 @@ function ownerDb() {
                 role: "owner", accountStatus: "active", businessName: "Lodge", verificationStatus: "verified"
             }] };
             if (sql.includes("SELECT role FROM user_roles")) return { rows: [{ role: "owner" }] };
+            if (sql.includes("average_rating")) return { rows: [{ count: 1, average_rating: "5.0" }] };
             if (sql.startsWith("SELECT COUNT(*)::int AS count")) return { rows: [{ count: 1 }] };
             if (sql.includes("SELECT rv.id, rv.property_id")) return { rows: [{
                 id: "review-1", propertyId: "property-1", propertyName: "Lodge", rating: 5, comment: "Great stay"
             }] };
-            if (sql.includes("average_rating")) return { rows: [{ count: 1, average_rating: "5.0" }] };
             if (sql.startsWith("SELECT rv.id FROM reviews")) return { rows: [{ id: "review-1" }] };
             return { rows: [], rowCount: 1 };
         }
