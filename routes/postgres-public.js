@@ -73,7 +73,7 @@ function mapProperty(row, includeRooms, env = process.env) {
 
 async function handlePostgresPublic(req, res, ctx, url) {
     const route = url.pathname;
-    if (!route.startsWith("/api/public/")) return false;
+    if (!(route === "/api/public/destinations" || route === "/api/public/properties" || route.startsWith("/api/public/properties/"))) return false;
     const db = ctx.db;
 
     if (req.method === "GET" && route === "/api/public/destinations") {
