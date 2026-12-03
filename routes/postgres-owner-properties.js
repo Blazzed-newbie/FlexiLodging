@@ -6,7 +6,7 @@ const {
     parsePage, asInteger, parseJsonArray
 } = require("../api-utils");
 const { requirePostgresRole } = require("../database/postgres-api-auth");
-const { decodeImage, uploadObject, deleteObject, publicObjectUrl } = require("../database/supabase-storage");
+const { decodeImage, uploadObject, deleteObject, signedObjectUrl } = require("../database/supabase-storage");
 
 const PROPERTY_TYPES = new Set(["Hotel", "Resort", "Homestay", "Guesthouse", "Hostel", "Villa", "Lodge"]);
 const ROOM_TYPES = new Set(["Single", "Double", "Twin", "Family", "Suite", "Dormitory", "Cottage", "Other"]);
@@ -108,12 +108,13 @@ async function getImages(db, table, parentColumn, parentId, env) {
         table + " WHERE " + parentColumn + "=$1 ORDER BY is_primary DESC,created_at,id",
         [parentId]
     );
-    return result.rows.map(row => ({ ...row, isPrimary: Boolean(row.isPrimary), url: storagePublicUrl(row.fileKey, env) }));
+    return Promise.all(result.rows.map(async row => ({
+        ...row, isPrimary: Boolean(row.isPrimary), url: await signedObjectUrl(env || process.env, row.fileKey)
+    })));
 }
 
-function storagePublicUrl(fileKey, env = process.env) {
-    if (!env.SUPABASE_URL) return null;
-    return publicObjectUrl(env, fileKey);
+function storageSignedUrl(fileKey, env = process.env) {
+    return signedObjectUrl(env, fileKey);
 }
 
 async function formatRoom(db, room, env) {
@@ -491,5 +492,5 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
 
 module.exports = {
     handlePostgresOwnerProperties, parsePropertyInput, parseRoomInput, setAmenities,
-    propertyOwned, roomOwned, assertInventoryNotReduced, formatProperty, formatRoom, storagePublicUrl
+    propertyOwned, roomOwned, assertInventoryNotReduced, formatProperty, formatRoom, storageSignedUrl
 };
