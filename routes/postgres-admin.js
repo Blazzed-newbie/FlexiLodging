@@ -260,6 +260,62 @@ async function handlePostgresAdmin(req, res, ctx, url) {
         return true;
     }
 
+    const propertyDetail = route.match(/^\\/api\\/admin\\/properties\\/([^/]+)$/);
+    if (req.method === "GET" && propertyDetail) {
+        const found = await db.query(
+            `SELECT p.*,d.name AS destination_name,d.region AS destination_region,
+                    u.full_name,u.email,u.phone,u.account_status,
+                    op.business_name,op.verification_status,op.verification_note,
+                    COALESCE((SELECT json_agg(json_build_object('id',pi.id,'fileKey',pi.file_key,'mimeType',pi.mime_type,
+                        'byteSize',pi.byte_size,'isPrimary',(pi.is_primary=1),'url','/uploads/'||pi.file_key)
+                        ORDER BY pi.is_primary DESC,pi.created_at,pi.id) FROM property_images pi WHERE pi.property_id=p.id),'[]'::json) AS images,
+                    COALESCE((SELECT json_agg(a.name ORDER BY a.name) FROM property_amenities pa JOIN amenities a ON a.id=pa.amenity_id
+                        WHERE pa.property_id=p.id),'[]'::json) AS amenities,
+                    (SELECT COUNT(*)::int FROM rooms r WHERE r.property_id=p.id AND r.deleted_at IS NULL) AS room_count
+             FROM properties p JOIN destinations d ON d.id=p.destination_id
+             JOIN users u ON u.id=p.owner_user_id JOIN owner_profiles op ON op.user_id=u.id
+             WHERE p.id=$1 LIMIT 1`,
+            [propertyDetail[1]]
+        );
+        const row = found.rows[0];
+        if (!row) throw new HttpError(404, "Property not found.");
+        const roomRows = await db.query(
+            `SELECT r.*,
+                    COALESCE((SELECT json_agg(a.name ORDER BY a.name) FROM room_amenities ra JOIN amenities a ON a.id=ra.amenity_id WHERE ra.room_id=r.id),'[]'::json) AS amenities,
+                    COALESCE((SELECT json_agg(json_build_object('id',ri.id,'fileKey',ri.file_key,'mimeType',ri.mime_type,
+                        'byteSize',ri.byte_size,'isPrimary',(ri.is_primary=1),'url','/uploads/'||ri.file_key)
+                        ORDER BY ri.is_primary DESC,ri.created_at,ri.id) FROM room_images ri WHERE ri.room_id=r.id),'[]'::json) AS images
+             FROM rooms r WHERE r.property_id=$1 AND r.deleted_at IS NULL ORDER BY r.created_at,r.name`,
+            [row.id]
+        );
+        const property = {
+            id:row.id,ownerUserId:row.owner_user_id,name:row.name,propertyType:row.property_type,description:row.description,
+            contactPhone:row.contact_phone,contactEmail:row.contact_email,destinationId:row.destination_id,
+            destinationName:row.destination_name,destinationRegion:row.destination_region,province:row.province,district:row.district,
+            municipality:row.municipality,streetAddress:row.street_address,latitude:row.latitude,longitude:row.longitude,
+            checkinTime:row.checkin_time,checkoutTime:row.checkout_time,maxGuestCapacity:row.max_guest_capacity,
+            houseRules:row.house_rules,listingStatus:row.listing_status,isActive:Boolean(row.is_active),
+            approvalNote:row.approval_note,approvedBy:row.approved_by,approvedAt:row.approved_at,
+            rejectedBy:row.rejected_by,rejectedAt:row.rejected_at,rejectionReason:row.rejection_reason || "",
+            createdAt:row.created_at,updatedAt:row.updated_at,deletedAt:row.deleted_at,
+            amenities:row.amenities || [],images:(row.images || []).map(image=>({...image,isPrimary:Boolean(image.isPrimary)})),
+            roomCount:Number(row.room_count || 0),archived:Boolean(row.deleted_at),
+            owner:{
+                id:row.owner_user_id,fullName:row.full_name,email:row.email,phone:row.phone,
+                accountStatus:row.account_status,businessName:row.business_name,
+                verificationStatus:row.verification_status,verificationNote:row.verification_note
+            },
+            rooms:roomRows.rows.map(room=>({
+                id:room.id,propertyId:room.property_id,name:room.name,description:room.description,roomType:room.room_type,
+                maxAdults:room.max_adults,maxChildren:room.max_children,unitCount:room.unit_count,
+                nightlyPriceNpr:room.nightly_price_npr,enabled:Boolean(room.enabled),
+                amenities:room.amenities || [],images:(room.images || []).map(image=>({...image,isPrimary:Boolean(image.isPrimary})),deleted:Boolean(room.deleted_at)
+            }))
+        };
+        sendJson(res,200,{property});
+        return true;
+    }
+
     if (req.method === "GET" && route === "/api/admin/bookings") {
         const { page, limit, offset } = parsePage(url.searchParams);
         const values = [];
