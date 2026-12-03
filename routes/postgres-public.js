@@ -1,7 +1,7 @@
 "use strict";
 
 const { HttpError, sendJson, parsePage, validDate } = require("../api-utils");
-const { publicObjectUrl } = require("../database/supabase-storage");
+const { signedObjectUrl } = require("../database/supabase-storage");
 
 function numberParam(url, name, min, max) {
     const raw = url.searchParams.get(name);
@@ -56,7 +56,7 @@ function mapProperty(row, includeRooms, env = process.env) {
         houseRules: row.house_rules, ownerName: row.owner_name, businessName: row.business_name,
         hasCoordinates: row.latitude != null && row.longitude != null && Number(row.latitude) >= -90 &&
             Number(row.latitude) <= 90 && Number(row.longitude) >= -180 && Number(row.longitude) <= 180,
-        images: images.map(image => ({ ...image, isPrimary: Boolean(image.isPrimary), url: publicObjectUrl(env, image.fileKey) })),
+        images: images.map(image => ({ ...image, isPrimary: Boolean(image.isPrimary), url: null })),
         amenities: Array.isArray(row.amenities) ? row.amenities : [],
         coverImage: images.length ? images[0].url : null
     };
@@ -68,6 +68,14 @@ function mapProperty(row, includeRooms, env = process.env) {
         property.totalUnits = Number(row.total_units || 0);
         property.roomTypes = Number(row.room_types || 0);
     }
+    return property;
+}
+
+async function signPropertyImages(property, env = process.env) {
+    property.images = await Promise.all((property.images || []).map(async image => ({
+        ...image, url: await signedObjectUrl(env, image.fileKey)
+    })));
+    property.coverImage = property.images.length ? property.images[0].url : null;
     return property;
 }
 
@@ -144,7 +152,8 @@ async function handlePostgresPublic(req, res, ctx, url) {
         const where = clauses.length ? " AND " + clauses.join(" AND ") : "";
         const count = await db.query("SELECT COUNT(*)::int AS count FROM properties p JOIN destinations d ON d.id=p.destination_id JOIN users u ON u.id=p.owner_user_id JOIN owner_profiles op ON op.user_id=u.id WHERE p.listing_status='published' AND p.is_active=1 AND p.deleted_at IS NULL AND op.verification_status='verified' AND u.account_status='active' AND EXISTS (SELECT 1 FROM rooms er WHERE er.property_id=p.id AND er.enabled=1 AND er.deleted_at IS NULL)" + where, values);
         const rows = await db.query(BASE_SELECT + where + " ORDER BY p.updated_at DESC LIMIT $" + (values.length+1) + " OFFSET $" + (values.length+2), [...values, limit, offset]);
-        sendJson(res, 200, { data: rows.rows.map(row => mapProperty(row, false, ctx.env || process.env)), total: Number(count.rows[0].count), page, limit });
+        const data = await Promise.all(rows.rows.map(row => signPropertyImages(mapProperty(row, false), ctx.env || process.env)));
+        sendJson(res, 200, { data, total: Number(count.rows[0].count), page, limit });
         return true;
     }
 
@@ -158,17 +167,18 @@ async function handlePostgresPublic(req, res, ctx, url) {
                    COALESCE((SELECT json_agg(json_build_object('id',ri.id,'fileKey',ri.file_key,'mimeType',ri.mime_type,'isPrimary',(ri.is_primary=1),'url','/uploads/'||ri.file_key) ORDER BY ri.is_primary DESC,ri.created_at,ri.id) FROM room_images ri WHERE ri.room_id=r.id), '[]'::json) AS images
             FROM rooms r WHERE r.property_id=$1 AND r.enabled=1 AND r.deleted_at IS NULL ORDER BY r.nightly_price_npr, r.name
         `, [detail[1]]);
-        row.rooms = rooms.rows.map(room => ({
+        row.rooms = await Promise.all(rooms.rows.map(async room => ({
             id:room.id, propertyId:room.property_id, name:room.name, description:room.description,
             roomType:room.room_type, maxAdults:room.max_adults, maxChildren:room.max_children,
             unitCount:room.unit_count, nightlyPriceNpr:room.nightly_price_npr, enabled:Boolean(room.enabled),
-            amenities:room.amenities, images:room.images.map(image=>({...image,isPrimary:Boolean(image.isPrimary),url:publicObjectUrl(ctx.env || process.env,image.fileKey)})), deleted:false
-        }));
-        sendJson(res, 200, { property: mapProperty(row, true, ctx.env || process.env) });
+            amenities:room.amenities, images:await Promise.all(room.images.map(async image=>({...image,isPrimary:Boolean(image.isPrimary),url:await signedObjectUrl(ctx.env || process.env,image.fileKey)}))), deleted:false
+        })));
+        const property = await signPropertyImages(mapProperty(row, true), ctx.env || process.env);
+        sendJson(res, 200, { property });
         return true;
     }
 
     throw new HttpError(404, "Public API route not found.");
 }
 
-module.exports = { handlePostgresPublic, mapProperty, BASE_SELECT };
+module.exports = { handlePostgresPublic, mapProperty, signPropertyImages, BASE_SELECT };
