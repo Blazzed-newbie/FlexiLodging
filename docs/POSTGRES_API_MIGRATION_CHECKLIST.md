@@ -30,7 +30,7 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] Health endpoint performs a database connectivity check and returns no connection details.
 - [x] PostgreSQL pool configured for small serverless instances and Supabase transaction pooler usage.
 
-## Still SQLite-backed / not yet migrated
+## PostgreSQL route coverage (Preview smoke tests pending)
 
 ### Public and traveller
 - [x] `GET /api/public/destinations` (connected to Vercel dispatcher; preview smoke tests pending)
