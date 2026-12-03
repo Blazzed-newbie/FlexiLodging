@@ -65,7 +65,7 @@ async function uploadObject(env, key, buffer, mime) {
     const config = storageConfig(env);
     const path = "object/" + encodeURIComponent(config.bucket) + "/" + objectPath(key);
     await storageRequest(env, "POST", path, buffer, mime);
-    return publicObjectUrl(env, key);
+    return signedObjectUrl(env, key);
 }
 
 async function deleteObject(env, key) {
