@@ -1,0 +1,66 @@
+# PostgreSQL API migration inventory
+
+This is the route-by-route completion checklist for the Vercel migration. The existing SQLite handlers remain the production-safe reference until each PostgreSQL replacement has matching behavior and tests.
+
+## Implemented as isolated PostgreSQL code
+
+- [x] Password hashing extracted to `auth-password.js` without changing the existing scrypt format.
+- [x] PostgreSQL auth repository: registration, login, session lookup, logout.
+- [x] PostgreSQL auth repository: owner onboarding.
+- [x] PostgreSQL admin bootstrap with protection against elevating an existing non-admin account.
+- [x] PostgreSQL auth HTTP handlers authored in `routes/postgres-auth.js`.
+- [x] Unit tests for repository transactions, password compatibility, owner onboarding, and admin bootstrap.
+
+## Still SQLite-backed / not yet migrated
+
+### Public and traveller
+- [ ] `GET /api/public/destinations`
+- [ ] `GET /api/public/properties` including text filters, amenities, price, guest capacity, map bounds, pagination, and date availability
+- [ ] `GET /api/public/properties/:id`
+- [ ] `POST /api/public/bookings`
+- [ ] `POST /api/public/bookings/:reference/cancel`
+- [ ] `POST /api/public/bookings/:reference/review`
+
+### Owner
+- [ ] Dashboard and earnings
+- [ ] Owner profile and password changes
+- [ ] Property list, create, update, activation, submission
+- [ ] Property image upload, deletion, and primary-image selection
+- [ ] Room list, create, update
+- [ ] Room image upload, deletion, and primary-image selection
+- [ ] Owner bookings, booking status transitions, availability calendar, and availability blocks
+- [ ] Review list and owner replies
+
+### Admin
+- [ ] Overview and admin profile/password
+- [ ] Owner verification
+- [ ] User list and account suspension/reactivation
+- [ ] Property moderation and property detail
+- [ ] Booking list and reports
+- [ ] Activity/audit logging
+
+### Platform services
+- [ ] Flexi AI route using PostgreSQL property search
+- [ ] Persistent rate limiting suitable for serverless instances
+- [ ] Supabase Storage upload/read/delete flow with ownership and publication visibility checks
+- [ ] Vercel serverless API entrypoint and static frontend routing
+- [ ] Health endpoint that checks database connectivity without exposing secrets
+- [ ] Production-safe database pool lifecycle and connection limits
+
+## Booking concurrency requirement
+
+Booking creation, confirmation, and availability-block creation must run in PostgreSQL transactions that lock the relevant room inventory row before checking overlapping reservations and blocks. A normal read-then-write transaction without a row lock is not sufficient when two serverless requests arrive at the same time.
+
+## Release gates
+
+Do not change the Vercel production branch, merge to `main`, change Render, or cut traffic over until:
+
+1. All routes above are implemented and contract-tested against the current SQLite behavior.
+2. The complete PostgreSQL schema and seed migrations are applied to a dedicated Supabase project and verified.
+3. A data import is planned, backed up, dry-run, and reconciled without losing password hashes or role assignments.
+4. Image objects have been migrated and verified in Supabase Storage.
+5. Integration tests cover concurrent bookings, owner permissions, admin permissions, sessions, and upload visibility.
+6. A Vercel Preview deployment passes traveller, owner, and admin smoke tests.
+7. The user explicitly approves production cutover.
+
+The Render presentation deployment and `main` branch are intentionally outside this migration branch's scope.
