@@ -84,7 +84,9 @@ function createPostgresDatabase(pool) {
 }
 
 function postgresConfigFromEnv(env = process.env) {
-    const connectionString = typeof env.DATABASE_URL === "string" ? env.DATABASE_URL.trim() : "";
+    const connectionString = typeof env.DATABASE_URL === "string" && env.DATABASE_URL.trim()
+        ? env.DATABASE_URL.trim()
+        : typeof env.POSTGRES_URL === "string" ? env.POSTGRES_URL.trim() : "";
     if (!connectionString) {
         throw new Error("DATABASE_URL is not configured. Set it in the deployment environment; never commit it.");
     }
@@ -92,9 +94,12 @@ function postgresConfigFromEnv(env = process.env) {
         connectionString,
         // Keep TLS certificate verification enabled for hosted PostgreSQL.
         ssl: env.PGSSLMODE === "disable" ? false : { rejectUnauthorized: true },
-        max: 5,
+        // Vercel instances are short-lived; Supabase transaction-pooler mode is recommended.
+        // Keep one client per warm function instance and avoid session-scoped prepared statements.
+        max: 1,
         idleTimeoutMillis: 10000,
-        connectionTimeoutMillis: 10000
+        connectionTimeoutMillis: 8000,
+        allowExitOnIdle: true
     };
 }
 
