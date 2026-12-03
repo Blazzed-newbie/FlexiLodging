@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createAuthRepository } = require("../database/postgres-auth");
-const { verifyPassword } = require("../auth");
+const { verifyPassword } = require("../auth-password");
 const { tokenHash } = require("../api-utils");
 
 function makeDatabase() {
