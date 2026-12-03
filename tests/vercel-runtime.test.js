@@ -2,6 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { postgresConfigFromEnv } = require("../database/postgres");
 const { requestOriginAllowed, createVercelApiHandler } = require("../database/vercel-runtime");
 
@@ -57,4 +59,13 @@ test("Vercel API handler blocks cross-origin state-changing requests", async () 
     }, res);
     assert.equal(res.status, 403);
     assert.equal(invoked, false);
+});
+
+
+test("Vercel config preserves root and administrator workspace static routes", () => {
+    const root = path.join(__dirname, "..");
+    const config = JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8"));
+    assert.ok(config.rewrites.some(rule => rule.source === "/" && rule.destination === "/index.html"));
+    assert.ok(config.rewrites.some(rule => rule.source === "/admin.html" && rule.destination === "/owner.html"));
+    assert.ok(fs.existsSync(path.join(root, "api", "[...path].js")));
 });
