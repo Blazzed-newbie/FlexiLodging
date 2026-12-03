@@ -261,7 +261,7 @@ async function handlePostgresAdmin(req, res, ctx, url) {
         return true;
     }
 
-    const propertyDetail = route.match(/^\\/api\\/admin\\/properties\\/([^/]+)$/);
+    const propertyDetail = route.match(/^\/api\/admin\/properties\/([^/]+)$/);
     if (req.method === "GET" && propertyDetail) {
         const found = await db.query(
             `SELECT p.*,d.name AS destination_name,d.region AS destination_region,
