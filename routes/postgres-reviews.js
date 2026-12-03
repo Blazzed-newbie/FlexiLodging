@@ -42,7 +42,7 @@ async function handlePostgresReviews(req, res, ctx, url) {
         );
         sendJson(res, 200, {
             data: rows.rows, total: Number(count.rows[0].count), page, limit,
-            summary: { count: Number(summary.rows[0].count), averageRating: Number(summary.rows[0].average_rating) }
+            summary: { count: Number(summary.rows[0].count), averageRating: Number(summary.rows[0].average_rating || 0) }
         });
         return true;
     }
