@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 const { hashPassword, verifyPassword } = require("../auth-password");
 const { HttpError, nowIso, sendJson, readJson, requiredString, optionalString, validEmail, validPhone, parsePage, sessionCookie, tokenHash } = require("../api-utils");
 const { requirePostgresRole } = require("../database/postgres-api-auth");
-const { publicObjectUrl } = require("../database/supabase-storage");
+const { signedObjectUrl } = require("../database/supabase-storage");
 
 const LISTING_STATUSES = new Set(["draft", "pending_approval", "published", "rejected", "suspended"]);
 const ACCOUNT_STATUSES = new Set(["active", "suspended"]);
@@ -218,10 +218,11 @@ async function handlePostgresAdmin(req, res, ctx, url) {
                       p.created_at DESC LIMIT $${values.length+1} OFFSET $${values.length+2}`,
             [...values, limit, offset]
         );
-        sendJson(res, 200, {
-            data: rows.rows.map(row => ({ ...row, isActive: Boolean(row.isActive), isArchived: Boolean(row.deletedAt), coverImage: row.coverImageKey ? publicObjectUrl(ctx.env || process.env, row.coverImageKey) : null })),
-            total: Number(count.rows[0].count), page, limit
-        });
+        const data = await Promise.all(rows.rows.map(async row => ({
+            ...row, isActive: Boolean(row.isActive), isArchived: Boolean(row.deletedAt),
+            coverImage: row.coverImageKey ? await signedObjectUrl(ctx.env || process.env, row.coverImageKey) : null
+        })));
+        sendJson(res, 200, { data, total: Number(count.rows[0].count), page, limit });
         return true;
     }
 
@@ -289,6 +290,19 @@ async function handlePostgresAdmin(req, res, ctx, url) {
              FROM rooms r WHERE r.property_id=$1 AND r.deleted_at IS NULL ORDER BY r.created_at,r.name`,
             [row.id]
         );
+        const propertyImages = await Promise.all((row.images || []).map(async image => ({
+            ...image, isPrimary: Boolean(image.isPrimary), url: await signedObjectUrl(ctx.env || process.env, image.fileKey)
+        })));
+        const mappedRooms = await Promise.all(roomRows.rows.map(async room => ({
+            id:room.id,propertyId:room.property_id,name:room.name,description:room.description,roomType:room.room_type,
+            maxAdults:room.max_adults,maxChildren:room.max_children,unitCount:room.unit_count,
+            nightlyPriceNpr:room.nightly_price_npr,enabled:Boolean(room.enabled),
+            amenities:room.amenities || [],
+            images:await Promise.all((room.images || []).map(async image => ({
+                ...image, isPrimary: Boolean(image.isPrimary), url: await signedObjectUrl(ctx.env || process.env, image.fileKey)
+            }))),
+            deleted:Boolean(room.deleted_at)
+        })));
         const property = {
             id:row.id,ownerUserId:row.owner_user_id,name:row.name,propertyType:row.property_type,description:row.description,
             contactPhone:row.contact_phone,contactEmail:row.contact_email,destinationId:row.destination_id,
@@ -299,19 +313,14 @@ async function handlePostgresAdmin(req, res, ctx, url) {
             approvalNote:row.approval_note,approvedBy:row.approved_by,approvedAt:row.approved_at,
             rejectedBy:row.rejected_by,rejectedAt:row.rejected_at,rejectionReason:row.rejection_reason || "",
             createdAt:row.created_at,updatedAt:row.updated_at,deletedAt:row.deleted_at,
-            amenities:row.amenities || [],images:(row.images || []).map(image=>({...image,isPrimary:Boolean(image.isPrimary),url:publicObjectUrl(ctx.env || process.env,image.fileKey)})),
+            amenities:row.amenities || [],images:propertyImages,
             roomCount:Number(row.room_count || 0),archived:Boolean(row.deleted_at),
             owner:{
                 id:row.owner_user_id,fullName:row.full_name,email:row.email,phone:row.phone,
                 accountStatus:row.account_status,businessName:row.business_name,
                 verificationStatus:row.verification_status,verificationNote:row.verification_note
             },
-            rooms:roomRows.rows.map(room=>({
-                id:room.id,propertyId:room.property_id,name:room.name,description:room.description,roomType:room.room_type,
-                maxAdults:room.max_adults,maxChildren:room.max_children,unitCount:room.unit_count,
-                nightlyPriceNpr:room.nightly_price_npr,enabled:Boolean(room.enabled),
-                amenities:room.amenities || [],images:(room.images || []).map(image=>({...image,isPrimary:Boolean(image.isPrimary),url:publicObjectUrl(ctx.env || process.env,image.fileKey)})),deleted:Boolean(room.deleted_at)
-            }))
+            rooms:mappedRooms
         };
         sendJson(res,200,{property});
         return true;
