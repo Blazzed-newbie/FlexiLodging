@@ -1,7 +1,8 @@
 "use strict";
 
 const crypto = require("node:crypto");
-const { HttpError, nowIso, sendJson, readJson, requiredString, optionalString, validEmail, validPhone, parsePage } = require("../api-utils");
+const { hashPassword, verifyPassword } = require("../auth-password");
+const { HttpError, nowIso, sendJson, readJson, requiredString, optionalString, validEmail, validPhone, parsePage, sessionCookie, tokenHash } = require("../api-utils");
 const { requirePostgresRole } = require("../database/postgres-api-auth");
 
 const LISTING_STATUSES = new Set(["draft", "pending_approval", "published", "rejected", "suspended"]);
@@ -38,6 +39,25 @@ async function handlePostgresAdmin(req, res, ctx, url) {
         }
         const result = await db.query('SELECT id,full_name AS "fullName",email,phone,role,account_status AS "accountStatus" FROM users WHERE id=$1', [admin.id]);
         sendJson(res, 200, { user: { ...result.rows[0], roles: admin.roles } });
+        return true;
+    }
+
+    if (req.method === "POST" && route === "/api/admin/password") {
+        const body = await readJson(req);
+        const currentPassword = requiredString(body.currentPassword, "Current password", 200, 1);
+        const newPassword = requiredString(body.newPassword, "New password", 200, 10);
+        if (!/[A-Za-z]/.test(newPassword) || !/\\d/.test(newPassword)) throw new HttpError(400, "New password must contain at least one letter and one number.");
+        const stored = await db.query("SELECT password_hash FROM users WHERE id=$1", [admin.id]);
+        if (!stored.rows.length || !verifyPassword(currentPassword, stored.rows[0].password_hash)) throw new HttpError(400, "Current password is incorrect.");
+        const token = crypto.randomBytes(32).toString("base64url");
+        const timestamp = nowIso();
+        await db.transaction(async tx => {
+            await tx.query("UPDATE users SET password_hash=$1,updated_at=$2 WHERE id=$3", [hashPassword(newPassword), timestamp, admin.id]);
+            await tx.query("DELETE FROM sessions WHERE user_id=$1", [admin.id]);
+            await tx.query("INSERT INTO sessions (token_hash,user_id,expires_at,created_at) VALUES ($1,$2,$3,$4)",
+                [tokenHash(token), admin.id, Date.now() + 7 * 24 * 60 * 60 * 1000, timestamp]);
+        });
+        sendJson(res, 200, { ok: true }, { "Set-Cookie": sessionCookie(token, ctx.secureCookie !== false) });
         return true;
     }
 
