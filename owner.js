@@ -352,12 +352,24 @@
     async function uploadQueuedImages(kind, parentId) {
         const files = kind === "property" ? state.propertyFiles : state.roomFiles;
         if (!files.length) return;
-        const images = await Promise.all(files.map(async (item, index) => ({ ...(await fileToData(item.file)), primary: index === (kind === "property" ? state.propertyPrimaryIndex : state.roomPrimaryIndex) })));
         const route = kind === "property" ? "/api/owner/properties/" : "/api/owner/rooms/";
-        await api(route + encodeURIComponent(parentId) + "/images", { method: "POST", body: { images } });
-        files.forEach(item => URL.revokeObjectURL(item.preview));
-        if (kind === "property") { state.propertyFiles = []; $("#propertyImages").value = ""; renderQueuedImages(kind); }
-        else { state.roomFiles = []; $("#roomImages").value = ""; renderQueuedImages(kind); }
+        const primaryKey = kind === "property" ? "propertyPrimaryIndex" : "roomPrimaryIndex";
+        while (files.length) {
+            const item = files[0];
+            if (item.file.size > 3 * 1024 * 1024) {
+                throw new Error("Each image must be 3 MB or smaller for secure serverless uploads. The remaining photos are still queued.");
+            }
+            const wasPrimary = state[primaryKey] === 0;
+            const image = { ...(await fileToData(item.file)), primary: wasPrimary };
+            await api(route + encodeURIComponent(parentId) + "/images", { method: "POST", body: { images: [image] } });
+            URL.revokeObjectURL(item.preview);
+            files.shift();
+            if (wasPrimary) state[primaryKey] = -1;
+            else if (state[primaryKey] > 0) state[primaryKey] -= 1;
+            renderQueuedImages(kind);
+        }
+        if (kind === "property") $("#propertyImages").value = "";
+        else $("#roomImages").value = "";
     }
 
     async function saveProperty(event) {
