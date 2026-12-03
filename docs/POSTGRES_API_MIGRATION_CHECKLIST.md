@@ -13,7 +13,9 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] PostgreSQL session authorization helper for async route handlers.
 - [x] PostgreSQL public destination listing, property search (text, amenity, price, guest capacity, map bounds, pagination, and date availability filters), and property detail handlers authored in `routes/postgres-public.js`.
 - [x] PostgreSQL owner review listing and reply handlers authored in `routes/postgres-reviews.js`.
-- [x] Unit tests authored for public discovery and owner review routes.
+- [x] PostgreSQL public booking creation, guest cancellation, and completed-stay review handlers authored in `routes/postgres-public-bookings.js`.
+- [x] Public booking transaction locks the selected room row with `FOR UPDATE` before checking nightly inventory.
+- [x] Unit tests authored for public discovery, booking inventory locking, and owner review routes.
 
 ## Still SQLite-backed / not yet migrated
 
@@ -21,9 +23,9 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] `GET /api/public/destinations` (isolated handler; not yet wired into Vercel)
 - [x] `GET /api/public/properties` including text filters, amenities, price, guest capacity, map bounds, pagination, and date availability (isolated handler; not yet wired into Vercel)
 - [x] `GET /api/public/properties/:id` (isolated handler; not yet wired into Vercel)
-- [ ] `POST /api/public/bookings`
-- [ ] `POST /api/public/bookings/:reference/cancel`
-- [ ] `POST /api/public/bookings/:reference/review`
+- [x] `POST /api/public/bookings` (isolated handler; not yet wired into Vercel)
+- [x] `POST /api/public/bookings/:reference/cancel` (isolated handler; not yet wired into Vercel)
+- [x] `POST /api/public/bookings/:reference/review` (isolated handler; not yet wired into Vercel)
 
 ### Owner
 - [ ] Dashboard and earnings
