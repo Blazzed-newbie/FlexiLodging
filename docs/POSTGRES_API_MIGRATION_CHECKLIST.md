@@ -23,6 +23,7 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] PostgreSQL owner property list/detail/create/update/activation/submission/archive and room list/create/update/archive authored in `routes/postgres-owner-properties.js`.
 - [x] Server-only Supabase Storage upload/delete helper and owner property/room image upload/delete/primary-image handlers authored; images use a public bucket and server-side service credentials.
 - [x] Supabase public image URLs used by public listing/detail and administrator listing/detail handlers.
+- [x] Supabase Storage bucket `flexilodging-images` created and verified in the dedicated Supabase project (public reads, 4 MiB limit, JPEG/PNG/WebP allowlist).
 
 ## Still SQLite-backed / not yet migrated
 
@@ -55,7 +56,7 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 ### Platform services
 - [ ] Flexi AI route using PostgreSQL property search
 - [ ] Persistent rate limiting suitable for serverless instances
-- [x] Supabase Storage upload/read/delete flow with owner checks and public listing-image URLs (isolated handlers; needs deployment secrets and end-to-end verification)
+- [x] Supabase Storage bucket and upload/read/delete flow with owner checks and public listing-image URLs (isolated handlers; needs deployment secrets and end-to-end verification)
 - [ ] Vercel serverless API entrypoint and static frontend routing
 - [ ] Health endpoint that checks database connectivity without exposing secrets
 - [ ] Production-safe database pool lifecycle and connection limits
