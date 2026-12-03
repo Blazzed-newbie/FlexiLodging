@@ -74,7 +74,15 @@ test("owner profile rejects duplicate email and does not leak SQL errors", async
 });
 
 test("owner password endpoint is scoped behind owner session", async () => {
-    const db = { async query() { return { rows: [] }; } };
+    const db = { async query(sql) {
+        if (sql.includes("FROM sessions s")) return { rows: [{
+            id: "owner-1", fullName: "Owner", email: "owner@example.test", phone: "+9779800000000",
+            role: "owner", accountStatus: "active"
+        }] };
+        if (sql.includes("SELECT role FROM user_roles")) return { rows: [{ role: "owner" }] };
+        if (sql.includes("SELECT password_hash")) return { rows: [] };
+        return { rows: [] };
+    } };
     await assert.rejects(
         handlePostgresOwnerCore(req("POST", { currentPassword: "current-password", newPassword: "New-Password-123" }),
             response(), { db }, new URL("https://example.test/api/owner/password")),
