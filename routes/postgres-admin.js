@@ -309,7 +309,7 @@ async function handlePostgresAdmin(req, res, ctx, url) {
                 id:room.id,propertyId:room.property_id,name:room.name,description:room.description,roomType:room.room_type,
                 maxAdults:room.max_adults,maxChildren:room.max_children,unitCount:room.unit_count,
                 nightlyPriceNpr:room.nightly_price_npr,enabled:Boolean(room.enabled),
-                amenities:room.amenities || [],images:(room.images || []).map(image=>({...image,isPrimary:Boolean(image.isPrimary})),deleted:Boolean(room.deleted_at)
+                amenities:room.amenities || [],images:(room.images || []).map(image=>({...image,isPrimary:Boolean(image.isPrimary)})),deleted:Boolean(room.deleted_at)
             }))
         };
         sendJson(res,200,{property});
