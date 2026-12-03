@@ -18,7 +18,8 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] Unit tests authored for public discovery, booking inventory locking, owner booking routes, owner review routes, and administrator routes.
 - [x] PostgreSQL owner booking list/detail/status handlers, availability calendar, and availability block create/delete handlers authored in `routes/postgres-bookings.js`.
 - [x] Owner booking confirmation and availability block creation lock the room inventory row before checking availability.
-- [x] PostgreSQL administrator overview/profile/password, owner verification, user list/status, property list/decision, booking list, reports, and audit logging authored in `routes/postgres-admin.js`.
+- [x] PostgreSQL administrator overview/profile/password, owner verification, user list/status, property list/detail/decision, booking list, reports, and audit logging authored in `routes/postgres-admin.js`.
+- [x] PostgreSQL owner dashboard, estimated earnings, profile updates, and password changes authored in `routes/postgres-owner-core.js`.
 
 ## Still SQLite-backed / not yet migrated
 
@@ -31,8 +32,8 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] `POST /api/public/bookings/:reference/review` (isolated handler; not yet wired into Vercel)
 
 ### Owner
-- [ ] Dashboard and earnings
-- [ ] Owner profile and password changes
+- [x] Dashboard and earnings (isolated handlers; not yet wired into Vercel)
+- [x] Owner profile and password changes (isolated handlers; not yet wired into Vercel)
 - [ ] Property list, create, update, activation, submission
 - [ ] Property image upload, deletion, and primary-image selection
 - [ ] Room list, create, update
@@ -44,7 +45,7 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] Overview and admin profile/password (isolated handlers; not yet wired into Vercel)
 - [x] Owner verification (isolated handler; not yet wired into Vercel)
 - [x] User list and account suspension/reactivation (isolated handlers; not yet wired into Vercel)
-- [ ] Property moderation and property detail (property list and approve/reject/suspend are authored; admin property detail remains)
+- [x] Property moderation and property detail (isolated handlers; not yet wired into Vercel) (property list and approve/reject/suspend are authored; admin property detail remains)
 - [x] Booking list and reports (isolated handlers; not yet wired into Vercel)
 - [x] Activity/audit logging for owner verification, account status, and property decisions (isolated handlers; not yet wired into Vercel)
 
