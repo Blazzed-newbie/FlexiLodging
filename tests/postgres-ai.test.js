@@ -9,7 +9,7 @@ test("PostgreSQL Flexi AI search applies public eligibility, amenities, prices, 
     const db = {
         async query(sql, values = []) {
             calls.push({ sql, values });
-            if (sql.startsWith("SELECT p.*")) return { rows: [{
+            if (sql.trimStart().startsWith("SELECT p.*")) return { rows: [{
                 id: "property-1", name: "Mountain Lodge", property_type: "Hotel",
                 destination_id: "pokhara", destination_name: "Pokhara", destination_region: "Gandaki",
                 municipality: "Pokhara", district: "Kaski", province: "Gandaki",
