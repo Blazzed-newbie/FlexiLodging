@@ -3,7 +3,7 @@
 const crypto = require("node:crypto");
 const { HttpError } = require("../api-utils");
 
-const IMAGE_LIMIT = 4 * 1024 * 1024;
+const IMAGE_LIMIT = 3 * 1024 * 1024;
 
 function storageConfig(env = process.env) {
     const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/$/, "");
