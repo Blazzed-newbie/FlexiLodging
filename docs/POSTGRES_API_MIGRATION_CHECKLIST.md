@@ -1,6 +1,6 @@
 # PostgreSQL API migration inventory
 
-This is the route-by-route completion checklist for the Vercel migration. The existing SQLite handlers remain the production-safe reference until each PostgreSQL replacement has matching behavior and tests.
+This is the route-by-route completion checklist for the Vercel migration. The existing SQLite handlers on `main` remain untouched. PostgreSQL replacements on this branch have unit/contract tests, but Preview smoke tests and live PostgreSQL integration tests remain release gates.
 
 ## Implemented PostgreSQL route handlers and Vercel wiring (preview verification pending)
 
@@ -22,7 +22,7 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] PostgreSQL owner dashboard, estimated earnings, profile updates, and password changes authored in `routes/postgres-owner-core.js`.
 - [x] PostgreSQL owner property list/detail/create/update/activation/submission/archive and room list/create/update/archive authored in `routes/postgres-owner-properties.js`.
 - [x] Server-only Supabase Storage upload/delete/signed-URL helper and owner property/room image upload/delete/primary-image handlers authored; images use a private bucket and server-side service credentials.
-- [x] Supabase public image URLs used by public listing/detail and administrator listing/detail handlers.
+- [x] Time-limited signed private Supabase Storage image URLs used by public listing/detail, owner property/room, and administrator listing/detail handlers.
 - [x] Supabase Storage bucket `flexilodging-images` created and verified in the dedicated Supabase project (private bucket, 4 MiB object limit, JPEG/PNG/WebP allowlist; owner UI caps each upload at 3 MiB; one-hour signed URLs).
 - [x] Foreign-key lookup indexes added via migration `0007_foreign_key_lookup_indexes.sql` after Supabase performance-advisor review.
 - [x] PostgreSQL-backed Flexi AI search authored and wired to the existing Responses API tool loop in `routes/postgres-ai.js`.
@@ -55,7 +55,7 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] Overview and admin profile/password (connected to Vercel dispatcher; preview smoke tests pending)
 - [x] Owner verification (connected to Vercel dispatcher; preview smoke tests pending)
 - [x] User list and account suspension/reactivation (connected to Vercel dispatcher; preview smoke tests pending)
-- [x] Property moderation and property detail (connected to Vercel dispatcher; preview smoke tests pending) (property list and approve/reject/suspend are authored; admin property detail remains)
+- [x] Property moderation and property detail (connected to Vercel dispatcher; preview smoke tests pending)
 - [x] Booking list and reports (connected to Vercel dispatcher; preview smoke tests pending)
 - [x] Activity/audit logging for owner verification, account status, and property decisions (connected to Vercel dispatcher; preview smoke tests pending)
 
@@ -70,7 +70,9 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 ## Current preview blocker
 
 - GitHub Actions migration tests pass on the branch.
-- The Vercel GitHub status currently fails with a Vercel build-rate-limit/upgrade prompt; the Vercel deployment list has no preview deployment for this branch. No paid upgrade was attempted, and no production settings were changed.
+- GitHub Actions tests pass on the latest migration commit.
+- An older Preview deployment exists at commit `b893779`, but it predates the latest private-storage and runtime hardening changes. Vercel has not produced a deployment for the latest commit; its GitHub status shows a build-rate-limit/upgrade prompt. No paid upgrade was attempted, and no production settings were changed.
+- Supabase security and performance issue checks report no warning-level or critical issues. The informational “RLS enabled, no policy” findings are intentional: browser Data API policies are not being created; the app uses trusted server-side PostgreSQL access.
 
 ## Booking concurrency requirement
 
