@@ -6,7 +6,7 @@ const {
     parsePage, asInteger, parseJsonArray
 } = require("../api-utils");
 const { requirePostgresRole } = require("../database/postgres-api-auth");
-const { decodeImage, uploadObject, deleteObject, publicObjectUrl } = require("../database/supabase-storage");
+const { IMAGE_LIMIT, decodeImage, uploadObject, deleteObject, publicObjectUrl } = require("../database/supabase-storage");
 
 const PROPERTY_TYPES = new Set(["Hotel", "Resort", "Homestay", "Guesthouse", "Hostel", "Villa", "Lodge"]);
 const ROOM_TYPES = new Set(["Single", "Double", "Twin", "Family", "Suite", "Dormitory", "Cottage", "Other"]);
@@ -384,8 +384,8 @@ async function handlePostgresOwnerProperties(req, res, ctx, url) {
         const table = entityType === "property" ? "property_images" : "room_images";
         const parentColumn = entityType === "property" ? "property_id" : "room_id";
         const maxImages = entityType === "property" ? 8 : 5;
-        const body = await readJson(req, 46 * 1024 * 1024);
-        const images = parseJsonArray(body.images, "Images", maxImages);
+        const body = await readJson(req, 4.4 * 1024 * 1024);
+        const images = parseJsonArray(body.images, "Images", 1);
         if (!images.length) throw new HttpError(400, "Choose at least one image to upload.");
         const decoded = images.map(image => ({ ...decodeImage(image), primary: image.primary === true }));
         const uploaded = [];
