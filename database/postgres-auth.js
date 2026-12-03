@@ -118,13 +118,49 @@ function createAuthRepository(database) {
         user.roles = roles.rows.length ? roles.rows.map(row => row.role) : [user.role];
         return user;
     }
+
+    async function bootstrapAdmin(env = process.env) {
+        const email = String(env.FLEXILODGING_ADMIN_EMAIL || "").trim().toLowerCase();
+        const password = String(env.FLEXILODGING_ADMIN_PASSWORD || "");
+        if (!email && !password) return { created: false, skipped: true };
+        if (!email || password.length < 12) {
+            throw new Error("Set both FLEXILODGING_ADMIN_EMAIL and FLEXILODGING_ADMIN_PASSWORD (12+ characters) to bootstrap an administrator.");
+        }
+        const existing = await database.query(
+            "SELECT id, role FROM users WHERE lower(email) = lower($1) LIMIT 1",
+            [email]
+        );
+        if (existing.rows.length) {
+            const user = existing.rows[0];
+            const roles = await database.query("SELECT role FROM user_roles WHERE user_id = $1", [user.id]);
+            const isAdmin = roles.rows.length ? roles.rows.some(row => row.role === "admin") : user.role === "admin";
+            if (!isAdmin) throw new Error("FLEXILODGING_ADMIN_EMAIL already belongs to a non-administrator account.");
+            return { created: false, skipped: false };
+        }
+        const timestamp = nowIso();
+        const id = crypto.randomUUID();
+        const name = String(env.FLEXILODGING_ADMIN_NAME || "FlexiLodging Administrator").trim().slice(0, 100);
+        const passwordHash = hashPassword(password);
+        await database.transaction(async tx => {
+            await tx.query(
+                "INSERT INTO users (id, full_name, email, phone, password_hash, role, account_status, created_at, updated_at) VALUES ($1, $2, $3, '', $4, 'admin', 'active', $5, $5)",
+                [id, name || "FlexiLodging Administrator", email, passwordHash, timestamp]
+            );
+            await tx.query(
+                "INSERT INTO user_roles (user_id, role, created_at) VALUES ($1, 'admin', $2) ON CONFLICT (user_id, role) DO NOTHING",
+                [id, timestamp]
+            );
+        });
+        return { created: true, skipped: false };
+    }
+
     async function logout(token) {
         if (!token || token.length > 200) return false;
         await database.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash(token)]);
         return true;
     }
 
-    return Object.freeze({ register, login, getSessionUser, becomeOwner, logout });
+    return Object.freeze({ register, login, getSessionUser, becomeOwner, bootstrapAdmin, logout });
 }
 
 module.exports = { createAuthRepository };
