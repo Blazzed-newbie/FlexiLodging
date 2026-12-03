@@ -4,6 +4,7 @@ const crypto = require("node:crypto");
 const { hashPassword, verifyPassword } = require("../auth-password");
 const { HttpError, nowIso, sendJson, readJson, requiredString, optionalString, validEmail, validPhone, parsePage, sessionCookie, tokenHash } = require("../api-utils");
 const { requirePostgresRole } = require("../database/postgres-api-auth");
+const { publicObjectUrl } = require("../database/supabase-storage");
 
 const LISTING_STATUSES = new Set(["draft", "pending_approval", "published", "rejected", "suspended"]);
 const ACCOUNT_STATUSES = new Set(["active", "suspended"]);
@@ -218,7 +219,7 @@ async function handlePostgresAdmin(req, res, ctx, url) {
             [...values, limit, offset]
         );
         sendJson(res, 200, {
-            data: rows.rows.map(row => ({ ...row, isActive: Boolean(row.isActive), isArchived: Boolean(row.deletedAt), coverImage: row.coverImageKey ? "/uploads/" + row.coverImageKey : null })),
+            data: rows.rows.map(row => ({ ...row, isActive: Boolean(row.isActive), isArchived: Boolean(row.deletedAt), coverImage: row.coverImageKey ? publicObjectUrl(ctx.env || process.env, row.coverImageKey) : null })),
             total: Number(count.rows[0].count), page, limit
         });
         return true;
@@ -298,7 +299,7 @@ async function handlePostgresAdmin(req, res, ctx, url) {
             approvalNote:row.approval_note,approvedBy:row.approved_by,approvedAt:row.approved_at,
             rejectedBy:row.rejected_by,rejectedAt:row.rejected_at,rejectionReason:row.rejection_reason || "",
             createdAt:row.created_at,updatedAt:row.updated_at,deletedAt:row.deleted_at,
-            amenities:row.amenities || [],images:(row.images || []).map(image=>({...image,isPrimary:Boolean(image.isPrimary)})),
+            amenities:row.amenities || [],images:(row.images || []).map(image=>({...image,isPrimary:Boolean(image.isPrimary),url:publicObjectUrl(ctx.env || process.env,image.fileKey)})),
             roomCount:Number(row.room_count || 0),archived:Boolean(row.deleted_at),
             owner:{
                 id:row.owner_user_id,fullName:row.full_name,email:row.email,phone:row.phone,
@@ -309,7 +310,7 @@ async function handlePostgresAdmin(req, res, ctx, url) {
                 id:room.id,propertyId:room.property_id,name:room.name,description:room.description,roomType:room.room_type,
                 maxAdults:room.max_adults,maxChildren:room.max_children,unitCount:room.unit_count,
                 nightlyPriceNpr:room.nightly_price_npr,enabled:Boolean(room.enabled),
-                amenities:room.amenities || [],images:(room.images || []).map(image=>({...image,isPrimary:Boolean(image.isPrimary)})),deleted:Boolean(room.deleted_at)
+                amenities:room.amenities || [],images:(room.images || []).map(image=>({...image,isPrimary:Boolean(image.isPrimary),url:publicObjectUrl(ctx.env || process.env,image.fileKey)})),deleted:Boolean(room.deleted_at)
             }))
         };
         sendJson(res,200,{property});
