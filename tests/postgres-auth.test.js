@@ -133,3 +133,38 @@ test("self-registration cannot create an administrator", async () => {
         password: "Long-Password-123", role: "admin"
     }), /Unsupported self-registration role/);
 });
+
+test("owner onboarding adds owner role and upserts the owner profile transactionally", async () => {
+    const calls = [];
+    const database = {
+        async transaction(callback) {
+            return callback({
+                async query(sql, values) {
+                    calls.push({ sql, values });
+                    if (sql.startsWith("UPDATE users")) return { rows: [{ id: values[1] }], rowCount: 1 };
+                    return { rows: [], rowCount: 1 };
+                }
+            });
+        },
+        async query(sql, values) {
+            calls.push({ sql, values });
+            if (sql.includes("FROM users u LEFT JOIN owner_profiles")) {
+                return { rows: [{
+                    id: values[0], fullName: "New Host", email: "host@example.test", phone: "+9779800000000",
+                    role: "owner", accountStatus: "active", businessName: "Mountain Lodge",
+                    verificationStatus: "pending", verificationNote: ""
+                }] };
+            }
+            if (sql.includes("FROM user_roles")) return { rows: [{ role: "traveller" }, { role: "owner" }] };
+            return { rows: [], rowCount: 1 };
+        }
+    };
+    const auth = createAuthRepository(database);
+    const user = await auth.becomeOwner({ userId: "user-1", businessName: "Mountain Lodge" });
+    assert.equal(user.role, "owner");
+    assert.deepEqual(user.roles, ["traveller", "owner"]);
+    assert.equal(user.verificationStatus, "pending");
+    assert.equal(calls.filter(call => call.sql.includes("INSERT INTO user_roles")).length, 1);
+    assert.equal(calls.filter(call => call.sql.startsWith("UPDATE users")).length, 1);
+    assert.equal(calls.filter(call => call.sql.includes("INSERT INTO owner_profiles")).length, 1);
+});
