@@ -15,9 +15,10 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] PostgreSQL owner review listing and reply handlers authored in `routes/postgres-reviews.js`.
 - [x] PostgreSQL public booking creation, guest cancellation, and completed-stay review handlers authored in `routes/postgres-public-bookings.js`.
 - [x] Public booking transaction locks the selected room row with `FOR UPDATE` before checking nightly inventory.
-- [x] Unit tests authored for public discovery, booking inventory locking, and owner review routes.
+- [x] Unit tests authored for public discovery, booking inventory locking, owner booking routes, owner review routes, and administrator routes.
 - [x] PostgreSQL owner booking list/detail/status handlers, availability calendar, and availability block create/delete handlers authored in `routes/postgres-bookings.js`.
 - [x] Owner booking confirmation and availability block creation lock the room inventory row before checking availability.
+- [x] PostgreSQL administrator overview/profile/password, owner verification, user list/status, property list/decision, booking list, reports, and audit logging authored in `routes/postgres-admin.js`.
 
 ## Still SQLite-backed / not yet migrated
 
@@ -40,12 +41,12 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] Review list and owner replies (isolated handlers; not yet wired into Vercel)
 
 ### Admin
-- [ ] Overview and admin profile/password
-- [ ] Owner verification
-- [ ] User list and account suspension/reactivation
-- [ ] Property moderation and property detail
-- [ ] Booking list and reports
-- [ ] Activity/audit logging
+- [x] Overview and admin profile/password (isolated handlers; not yet wired into Vercel)
+- [x] Owner verification (isolated handler; not yet wired into Vercel)
+- [x] User list and account suspension/reactivation (isolated handlers; not yet wired into Vercel)
+- [ ] Property moderation and property detail (property list and approve/reject/suspend are authored; admin property detail remains)
+- [x] Booking list and reports (isolated handlers; not yet wired into Vercel)
+- [x] Activity/audit logging for owner verification, account status, and property decisions (isolated handlers; not yet wired into Vercel)
 
 ### Platform services
 - [ ] Flexi AI route using PostgreSQL property search
