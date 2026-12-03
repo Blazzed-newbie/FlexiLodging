@@ -1,0 +1,111 @@
+"use strict";
+
+const crypto = require("node:crypto");
+const { hashPassword, verifyPassword } = require("../auth");
+const { tokenHash, nowIso } = require("../api-utils");
+
+/**
+ * Async PostgreSQL auth repository.
+ *
+ * This is an isolated repository layer for the migration branch. Existing
+ * routes/auth.js still uses SQLite and must not be switched until the full
+ * request-handler conversion and integration tests are complete.
+ */
+
+function createAuthRepository(database) {
+    if (!database || typeof database.query !== "function" || typeof database.transaction !== "function") {
+        throw new TypeError("A PostgreSQL database adapter is required.");
+    }
+
+    async function register({ fullName, email, phone, password, role, businessName = "" }) {
+        if (!["traveller", "owner"].includes(role)) throw new TypeError("Unsupported self-registration role.");
+        const id = crypto.randomUUID();
+        const timestamp = nowIso();
+        const passwordHash = hashPassword(password);
+        const token = crypto.randomBytes(32).toString("base64url");
+        const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+
+        await database.transaction(async tx => {
+            await tx.query(
+                `INSERT INTO users (id, full_name, email, phone, password_hash, role, account_status, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $7)`,
+                [id, fullName, email, phone, passwordHash, role, timestamp]
+            );
+            await tx.query(
+                "INSERT INTO user_roles (user_id, role, created_at) VALUES ($1, $2, $3) ON CONFLICT (user_id, role) DO NOTHING",
+                [id, role, timestamp]
+            );
+            if (role === "owner") {
+                await tx.query(
+                    "INSERT INTO owner_profiles (user_id, business_name, verification_status, updated_at) VALUES ($1, $2, 'pending', $3)",
+                    [id, businessName, timestamp]
+                );
+            }
+            await tx.query(
+                "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES ($1, $2, $3, $4)",
+                [tokenHash(token), id, expiresAt, timestamp]
+            );
+        });
+
+        return { userId: id, token };
+    }
+
+    async function login({ email, password, adminOnly = false }) {
+        const result = await database.query(
+            `SELECT u.id, u.password_hash AS "passwordHash", u.account_status AS "accountStatus",
+                    u.role AS "primaryRole",
+                    EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role = 'admin') AS "isAdmin"
+             FROM users u WHERE lower(u.email) = lower($1) LIMIT 1`,
+            [email]
+        );
+        const account = result.rows[0];
+        if (!account || !verifyPassword(password, account.passwordHash)) return null;
+        if (account.accountStatus !== "active") return { suspended: true };
+        if (adminOnly && !(account.isAdmin || account.primaryRole === "admin")) return null;
+
+        const token = crypto.randomBytes(32).toString("base64url");
+        const timestamp = nowIso();
+        const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+        await database.query(
+            "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES ($1, $2, $3, $4)",
+            [tokenHash(token), account.id, expiresAt, timestamp]
+        );
+        return { userId: account.id, token };
+    }
+
+    async function getSessionUser(token) {
+        if (!token || token.length > 200) return null;
+        const result = await database.query(
+            `SELECT u.id, u.full_name AS "fullName", u.email, u.phone, u.role,
+                    u.account_status AS "accountStatus",
+                    op.business_name AS "businessName",
+                    op.verification_status AS "verificationStatus",
+                    op.verification_note AS "verificationNote"
+             FROM sessions s
+             JOIN users u ON u.id = s.user_id
+             LEFT JOIN owner_profiles op ON op.user_id = u.id
+             WHERE s.token_hash = $1 AND s.expires_at > $2 AND u.account_status = 'active'
+             LIMIT 1`,
+            [tokenHash(token), Date.now()]
+        );
+        const user = result.rows[0];
+        if (!user) return null;
+        const roles = await database.query(
+            `SELECT role FROM user_roles WHERE user_id = $1
+             ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'owner' THEN 1 ELSE 2 END`,
+            [user.id]
+        );
+        user.roles = roles.rows.length ? roles.rows.map(row => row.role) : [user.role];
+        return user;
+    }
+
+    async function logout(token) {
+        if (!token || token.length > 200) return false;
+        await database.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash(token)]);
+        return true;
+    }
+
+    return Object.freeze({ register, login, getSessionUser, logout });
+}
+
+module.exports = { createAuthRepository };
