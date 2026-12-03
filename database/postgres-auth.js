@@ -99,13 +99,32 @@ function createAuthRepository(database) {
         return user;
     }
 
+    async function becomeOwner({ userId, businessName }) {
+        const timestamp = nowIso();
+        await database.transaction(async tx => {
+            await tx.query("INSERT INTO user_roles (user_id, role, created_at) VALUES ($1, 'owner', $2) ON CONFLICT (user_id, role) DO NOTHING", [userId, timestamp]);
+            const updated = await tx.query("UPDATE users SET role = 'owner', updated_at = $1 WHERE id = $2 AND account_status = 'active' AND role <> 'admin' RETURNING id", [timestamp, userId]);
+            if (!updated.rows.length) throw new Error("Owner onboarding could not update this account.");
+            await tx.query("INSERT INTO owner_profiles (user_id, business_name, verification_status, updated_at) VALUES ($1, $2, 'pending', $3) ON CONFLICT (user_id) DO UPDATE SET business_name = EXCLUDED.business_name, updated_at = EXCLUDED.updated_at", [userId, businessName, timestamp]);
+        });
+        return getUserById(userId);
+    }
+
+    async function getUserById(userId) {
+        const result = await database.query('SELECT u.id, u.full_name AS "fullName", u.email, u.phone, u.role, u.account_status AS "accountStatus", op.business_name AS "businessName", op.verification_status AS "verificationStatus", op.verification_note AS "verificationNote" FROM users u LEFT JOIN owner_profiles op ON op.user_id = u.id WHERE u.id = $1 AND u.account_status = \'active\' LIMIT 1', [userId]);
+        const user = result.rows[0];
+        if (!user) return null;
+        const roles = await database.query("SELECT role FROM user_roles WHERE user_id = $1 ORDER BY CASE role WHEN 'admin' THEN 0 WHEN 'owner' THEN 1 ELSE 2 END", [user.id]);
+        user.roles = roles.rows.length ? roles.rows.map(row => row.role) : [user.role];
+        return user;
+    }
     async function logout(token) {
         if (!token || token.length > 200) return false;
         await database.query("DELETE FROM sessions WHERE token_hash = $1", [tokenHash(token)]);
         return true;
     }
 
-    return Object.freeze({ register, login, getSessionUser, logout });
+    return Object.freeze({ register, login, getSessionUser, becomeOwner, logout });
 }
 
 module.exports = { createAuthRepository };
