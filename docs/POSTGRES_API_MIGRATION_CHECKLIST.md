@@ -24,8 +24,9 @@ This is the route-by-route completion checklist for the Vercel migration. The ex
 - [x] Server-only Supabase Storage upload/delete/signed-URL helper and owner property/room image upload/delete/primary-image handlers authored; images use a private bucket and server-side service credentials.
 - [x] Supabase public image URLs used by public listing/detail and administrator listing/detail handlers.
 - [x] Supabase Storage bucket `flexilodging-images` created and verified in the dedicated Supabase project (private bucket, 4 MiB object limit, JPEG/PNG/WebP allowlist; owner UI caps each upload at 3 MiB; one-hour signed URLs).
+- [x] Foreign-key lookup indexes added via migration `0007_foreign_key_lookup_indexes.sql` after Supabase performance-advisor review.
 - [x] PostgreSQL-backed Flexi AI search authored and wired to the existing Responses API tool loop in `routes/postgres-ai.js`.
-- [x] Persistent PostgreSQL rate limiter authored and applied as migration `0005_persistent_rate_limits.sql`; RLS enabled and no client policies.
+- [x] Persistent PostgreSQL rate limiter authored and applied as migration `0005_persistent_rate_limits.sql`; RLS enabled and no client policies. Expired buckets are pruned periodically.
 - [x] Vercel catch-all API Function and PostgreSQL dispatch layer authored in `api/[...path].js` and `database/vercel-runtime.js`.
 - [x] Health endpoint performs a database connectivity check and returns no connection details.
 - [x] PostgreSQL pool configured for small serverless instances and Supabase transaction pooler usage.
