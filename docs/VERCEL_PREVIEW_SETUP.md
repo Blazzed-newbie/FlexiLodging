@@ -8,7 +8,7 @@ This guide is for the isolated `vercel-migration-dec-2026` Preview deployment on
 |---|---|
 | `DATABASE_URL` | Supabase Dashboard → Connect → connection string → **Transaction pooler**. Use the URI shown for this project; the transaction pooler uses port 6543. |
 | `SUPABASE_URL` | Supabase Project URL for `fqovebwlcfumachevjcr`. |
-| `SUPABASE_SECRET_KEY` | Supabase modern server-only secret key (preferred). Never use a publishable key here or expose this value to browser code. The code retains `SUPABASE_SERVICE_ROLE_KEY` as a legacy fallback. |
+| `SUPABASE_SECRET_KEY` | Supabase modern server-only secret key (preferred). Never use a publishable key here or expose this value to browser code. The code retains `SUPABASE_SERVICE_ROLE_KEY` as a legacy fallback. Supabase is deprecating the legacy key pair in early 2027; see [Supabase API key migration](https://supabase.com/docs/guides/getting-started/migrating-to-new-api-keys). |
 | `SUPABASE_STORAGE_BUCKET` | `flexilodging-images`. |
 | `RATE_LIMIT_HASH_SECRET` | A unique random secret used to HMAC rate-limit identities. |
 | `FLEXILODGING_ADMIN_EMAIL` | Email address for the first administrator account to bootstrap in the empty project. |
