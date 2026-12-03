@@ -30,7 +30,7 @@ function decodeImage(image) {
     }
     const buffer = Buffer.from(encoded, "base64");
     if (!buffer.length || buffer.length > IMAGE_LIMIT || !signatures[mime](buffer)) {
-        throw new HttpError(400, "An uploaded image is invalid or exceeds the 4 MB limit.");
+        throw new HttpError(400, "An uploaded image is invalid or exceeds the 3 MB application limit.");
     }
     const extension = { "image/jpeg":"jpg", "image/png":"png", "image/webp":"webp" }[mime];
     return { buffer, mime, key: crypto.randomUUID() + "." + extension };
