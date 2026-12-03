@@ -128,18 +128,20 @@ async function handlePostgresPublicBookings(req, res, ctx, url) {
         const body = await readJson(req);
         const email = validEmail(body.guestEmail);
         const note = body.reason == null ? "Cancelled by guest." : String(body.reason).trim().slice(0, 500);
-        const result = await ctx.db.query(
-            "SELECT * FROM bookings WHERE reference=$1 AND lower(guest_email)=lower($2) LIMIT 1",
-            [cancel[1], email]
-        );
-        const booking = result.rows[0];
-        if (!booking) throw new HttpError(404, "Booking reference and guest email did not match.");
-        if (!["pending", "confirmed"].includes(booking.status)) throw new HttpError(409, "This booking can no longer be cancelled.");
-        if (booking.checkin_date < new Date().toISOString().slice(0, 10)) throw new HttpError(409, "A stay that has started cannot be cancelled here.");
-        await ctx.db.query(
-            "UPDATE bookings SET status='cancelled', status_reason=$1, updated_at=$2 WHERE id=$3 AND status IN ('pending','confirmed')",
-            [note || "Cancelled by guest.", nowIso(), booking.id]
-        );
+        await ctx.db.transaction(async tx => {
+            const result = await tx.query(
+                "SELECT * FROM bookings WHERE reference=$1 AND lower(guest_email)=lower($2) LIMIT 1 FOR UPDATE",
+                [cancel[1], email]
+            );
+            const booking = result.rows[0];
+            if (!booking) throw new HttpError(404, "Booking reference and guest email did not match.");
+            if (!["pending", "confirmed"].includes(booking.status)) throw new HttpError(409, "This booking can no longer be cancelled.");
+            if (booking.checkin_date < new Date().toISOString().slice(0, 10)) throw new HttpError(409, "A stay that has started cannot be cancelled here.");
+            await tx.query(
+                "UPDATE bookings SET status='cancelled', status_reason=$1, updated_at=$2 WHERE id=$3",
+                [note || "Cancelled by guest.", nowIso(), booking.id]
+            );
+        });
         sendJson(res, 200, { ok: true, status: "cancelled" });
         return true;
     }
@@ -150,27 +152,34 @@ async function handlePostgresPublicBookings(req, res, ctx, url) {
         const email = validEmail(body.guestEmail);
         const rating = asInteger(body.rating, "Rating", 1, 5);
         const comment = requiredString(body.comment, "Review", 2000, 10);
-        const found = await ctx.db.query(
-            "SELECT * FROM bookings WHERE reference=$1 AND lower(guest_email)=lower($2) LIMIT 1",
-            [review[1], email]
-        );
-        const booking = found.rows[0];
-        if (!booking) throw new HttpError(404, "Completed booking not found for that guest email.");
-        if (booking.status !== "completed" || booking.checkout_date > new Date().toISOString().slice(0, 10)) {
-            throw new HttpError(409, "Only a completed stay can be reviewed.");
-        }
-        const existing = await ctx.db.query("SELECT id FROM reviews WHERE booking_id=$1", [booking.id]);
-        if (existing.rows.length) throw new HttpError(409, "A review has already been submitted for this stay.");
-        const guest = await ctx.db.query(
-            "SELECT u.id, u.full_name FROM users u WHERE lower(u.email)=lower($1) AND EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role='traveller') LIMIT 1",
-            [email]
-        );
         const id = crypto.randomUUID();
-        await ctx.db.query(
-            "INSERT INTO reviews (id,booking_id,property_id,traveller_user_id,guest_name,rating,comment,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-            [id, booking.id, booking.property_id, guest.rows[0]?.id || booking.traveller_user_id,
-                guest.rows[0]?.full_name || booking.guest_name, rating, comment, nowIso()]
-        );
+        try {
+            await ctx.db.transaction(async tx => {
+                const found = await tx.query(
+                    "SELECT * FROM bookings WHERE reference=$1 AND lower(guest_email)=lower($2) LIMIT 1 FOR UPDATE",
+                    [review[1], email]
+                );
+                const booking = found.rows[0];
+                if (!booking) throw new HttpError(404, "Completed booking not found for that guest email.");
+                if (booking.status !== "completed" || booking.checkout_date > new Date().toISOString().slice(0, 10)) {
+                    throw new HttpError(409, "Only a completed stay can be reviewed.");
+                }
+                const existing = await tx.query("SELECT id FROM reviews WHERE booking_id=$1", [booking.id]);
+                if (existing.rows.length) throw new HttpError(409, "A review has already been submitted for this stay.");
+                const guest = await tx.query(
+                    "SELECT u.id, u.full_name FROM users u WHERE lower(u.email)=lower($1) AND EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role='traveller') LIMIT 1",
+                    [email]
+                );
+                await tx.query(
+                    "INSERT INTO reviews (id,booking_id,property_id,traveller_user_id,guest_name,rating,comment,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+                    [id, booking.id, booking.property_id, guest.rows[0]?.id || booking.traveller_user_id,
+                        guest.rows[0]?.full_name || booking.guest_name, rating, comment, nowIso()]
+                );
+            });
+        } catch (error) {
+            if (error && error.code === "23505") throw new HttpError(409, "A review has already been submitted for this stay.");
+            throw error;
+        }
         sendJson(res, 201, { id, message: "Thank you. Your review is linked to a completed booking." });
         return true;
     }
