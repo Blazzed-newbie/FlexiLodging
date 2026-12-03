@@ -1,7 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
-const { hashPassword, verifyPassword } = require("../auth");
+const { hashPassword, verifyPassword } = require("../auth-password");
 const { tokenHash, nowIso } = require("../api-utils");
 
 /**
