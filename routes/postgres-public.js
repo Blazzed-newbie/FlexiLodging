@@ -171,4 +171,4 @@ async function handlePostgresPublic(req, res, ctx, url) {
     throw new HttpError(404, "Public API route not found.");
 }
 
-module.exports = { handlePostgresPublic, mapProperty };
+module.exports = { handlePostgresPublic, mapProperty, BASE_SELECT };
