@@ -13,7 +13,8 @@
     "test:ai": "node --test tests/flexi-ai.test.js",
     "test": "node --test tests/*.test.js",
     "test:postgres": "node --test tests/postgres-*.test.js",
-    "test:vercel": "node --test tests/vercel-runtime.test.js tests/postgres-ai.test.js tests/postgres-rate-limit.test.js"
+    "test:vercel": "node --test tests/vercel-runtime.test.js tests/postgres-ai.test.js tests/postgres-rate-limit.test.js",
+    "test:migration": "npm test"
   },
   "dependencies": {
     "openai": "^7.66.0",
