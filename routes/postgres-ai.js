@@ -7,7 +7,7 @@ const { consumeRateLimit } = require("../database/postgres-rate-limit");
 const {
     readOpenAiConfiguration, validateHistory, runFlexiAi, safeAiError
 } = require("./ai");
-const { BASE_SELECT, mapProperty } = require("./postgres-public");
+const { BASE_SELECT, mapProperty, signPropertyImages } = require("./postgres-public");
 
 function addFilter(values, clauses, expression, value) {
     values.push(value);
@@ -77,7 +77,7 @@ async function searchPostgresPublicProperties(db, filters, env = process.env) {
             roomValues
         );
         if (!rooms.rows.length) continue;
-        const property = mapProperty(row, false, env);
+        const property = await signPropertyImages(mapProperty(row, false, env), env);
         const roomAmenities = await db.query(
             `SELECT DISTINCT a.name FROM room_amenities ra JOIN amenities a ON a.id=ra.amenity_id
              JOIN rooms r ON r.id=ra.room_id WHERE r.property_id=$1 AND r.enabled=1 AND r.deleted_at IS NULL ORDER BY a.name`,
