@@ -75,7 +75,7 @@ async function deleteObject(env, key) {
 }
 
 function publicObjectUrl(env, key) {
-    const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\\/$/, "");
+    const baseUrl = String(env.SUPABASE_URL || "").trim().replace(/\/$/, "");
     const bucket = String(env.SUPABASE_STORAGE_BUCKET || "flexilodging-images").trim();
     if (!baseUrl || !bucket) return null;
     return baseUrl + "/storage/v1/object/public/" + encodeURIComponent(bucket) + "/" + objectPath(key);
