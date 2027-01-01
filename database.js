@@ -208,7 +208,7 @@ CREATE TABLE IF NOT EXISTS payment_records (
 );
 `;
 
-const CURRENT_SCHEMA_VERSION = 4;
+const CURRENT_SCHEMA_VERSION = 7;
 
 function migrateToRoles(db) {
     db.exec(`
@@ -256,6 +256,117 @@ function migrateToMapSearch(db) {
     db.exec(`
         CREATE INDEX IF NOT EXISTS properties_geo_search_idx
             ON properties(latitude, longitude, listing_status, is_active, deleted_at);
+    `);
+}
+
+function migrateToCustomerBookings(db) {
+    db.exec(`
+            CREATE TABLE payment_records_v5 (
+                id TEXT PRIMARY KEY,
+                booking_id TEXT NOT NULL UNIQUE REFERENCES bookings(id) ON DELETE RESTRICT,
+                amount_npr INTEGER NOT NULL CHECK (amount_npr >= 0),
+                status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'simulated_unpaid', 'simulated_recorded', 'not_applicable')),
+                note TEXT NOT NULL DEFAULT 'No payment processing is connected.',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            INSERT INTO payment_records_v5 (id, booking_id, amount_npr, status, note, created_at, updated_at)
+                SELECT id, booking_id, amount_npr, status, note, created_at, updated_at FROM payment_records;
+
+            CREATE TABLE bookings_v5 (
+                id TEXT PRIMARY KEY,
+                reference TEXT NOT NULL UNIQUE,
+                property_id TEXT NOT NULL REFERENCES properties(id) ON DELETE RESTRICT,
+                room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE RESTRICT,
+                traveller_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+                guest_name TEXT NOT NULL,
+                guest_email TEXT NOT NULL COLLATE NOCASE,
+                guest_phone TEXT NOT NULL,
+                checkin_date TEXT NOT NULL,
+                checkout_date TEXT NOT NULL,
+                adults INTEGER NOT NULL CHECK (adults >= 1),
+                children INTEGER NOT NULL DEFAULT 0 CHECK (children >= 0),
+                room_count INTEGER NOT NULL CHECK (room_count >= 1),
+                nightly_price_npr INTEGER NOT NULL CHECK (nightly_price_npr > 0),
+                total_price_npr INTEGER NOT NULL CHECK (total_price_npr > 0),
+                status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'rejected', 'cancelled', 'completed')),
+                payment_method TEXT NOT NULL DEFAULT 'pay_at_property' CHECK (payment_method IN ('pay_at_property')),
+                payment_status TEXT NOT NULL DEFAULT 'pending' CHECK (payment_status IN ('pending', 'simulated_unpaid', 'simulated_recorded', 'not_applicable')),
+                idempotency_key TEXT,
+                status_reason TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                CHECK (checkout_date > checkin_date)
+            );
+            INSERT INTO bookings_v5 (id, reference, property_id, room_id, traveller_user_id, guest_name, guest_email, guest_phone,
+                checkin_date, checkout_date, adults, children, room_count, nightly_price_npr, total_price_npr, status,
+                payment_method, payment_status, status_reason, created_at, updated_at)
+                SELECT id, reference, property_id, room_id, traveller_user_id, guest_name, guest_email, guest_phone,
+                    checkin_date, checkout_date, adults, children, room_count, nightly_price_npr, total_price_npr, status,
+                    'pay_at_property', payment_status, status_reason, created_at, updated_at FROM bookings;
+
+            DROP TABLE payment_records;
+            DROP TABLE bookings;
+            ALTER TABLE bookings_v5 RENAME TO bookings;
+            ALTER TABLE payment_records_v5 RENAME TO payment_records;
+
+            CREATE INDEX bookings_property_status_dates_idx ON bookings(property_id, status, checkin_date, checkout_date);
+            CREATE INDEX bookings_room_status_dates_idx ON bookings(room_id, status, checkin_date, checkout_date);
+            CREATE INDEX bookings_reference_idx ON bookings(reference);
+            CREATE UNIQUE INDEX bookings_idempotency_key_idx ON bookings(idempotency_key) WHERE idempotency_key IS NOT NULL;
+    `);
+    const violations = db.prepare("PRAGMA foreign_key_check").all();
+    if (violations.length) throw new Error("Customer booking migration found invalid database references.");
+}
+
+function addMissingColumns(db, table, columns) {
+    const existing = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name));
+    for (const [name, definition] of Object.entries(columns)) {
+        if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+    }
+}
+
+function migrateToStagedListingChanges(db) {
+    const changesStatus = "TEXT NOT NULL DEFAULT 'none' CHECK (changes_status IN ('none', 'pending', 'rejected'))";
+    const reviewStatus = "TEXT NOT NULL DEFAULT 'live' CHECK (review_status IN ('live', 'pending', 'rejected'))";
+    addMissingColumns(db, "properties", {
+        pending_changes: "TEXT", changes_status: changesStatus, changes_note: "TEXT NOT NULL DEFAULT ''"
+    });
+    addMissingColumns(db, "rooms", { pending_changes: "TEXT", changes_status: changesStatus, review_status: reviewStatus });
+    addMissingColumns(db, "property_images", { review_status: reviewStatus });
+    addMissingColumns(db, "room_images", { review_status: reviewStatus });
+}
+
+function migrateToQrPayments(db) {
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS qr_payments (
+            booking_id TEXT PRIMARY KEY REFERENCES bookings(id) ON DELETE RESTRICT,
+            amount_npr INTEGER NOT NULL CHECK (amount_npr > 0),
+            amount_inr INTEGER NOT NULL CHECK (amount_inr > 0),
+            status TEXT NOT NULL DEFAULT 'awaiting_payment' CHECK (status IN ('awaiting_payment', 'submitted', 'received', 'not_received')),
+            payer_reference TEXT NOT NULL DEFAULT '',
+            submitted_at TEXT,
+            received_inr REAL,
+            note TEXT NOT NULL DEFAULT '',
+            reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+            reviewed_at TEXT,
+            email_status TEXT NOT NULL DEFAULT '' CHECK (email_status IN ('', 'sent', 'failed', 'not_configured')),
+            email_error TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS qr_payments_status_idx ON qr_payments(status, submitted_at);
+        CREATE TABLE IF NOT EXISTS notifications (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            read_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS notifications_user_idx ON notifications(user_id, created_at DESC);
     `);
 }
 
@@ -309,6 +420,45 @@ function openDatabase(databasePath) {
         try {
             migrateToMapSearch(db);
             db.exec("PRAGMA user_version = 4");
+            db.exec("COMMIT");
+        } catch (error) {
+            db.exec("ROLLBACK");
+            db.close();
+            throw error;
+        }
+    }
+    if (currentVersion < 5) {
+        db.exec("PRAGMA foreign_keys = OFF");
+        try {
+            db.exec("BEGIN EXCLUSIVE");
+            migrateToCustomerBookings(db);
+            db.exec("PRAGMA user_version = 5");
+            db.exec("COMMIT");
+        } catch (error) {
+            try { db.exec("ROLLBACK"); } catch {}
+            db.close();
+            throw error;
+        } finally {
+            try { db.exec("PRAGMA foreign_keys = ON"); } catch {}
+        }
+    }
+    if (currentVersion < 6) {
+        db.exec("BEGIN EXCLUSIVE");
+        try {
+            migrateToStagedListingChanges(db);
+            db.exec("PRAGMA user_version = 6");
+            db.exec("COMMIT");
+        } catch (error) {
+            db.exec("ROLLBACK");
+            db.close();
+            throw error;
+        }
+    }
+    if (currentVersion < 7) {
+        db.exec("BEGIN EXCLUSIVE");
+        try {
+            migrateToQrPayments(db);
+            db.exec("PRAGMA user_version = 7");
             db.exec("COMMIT");
         } catch (error) {
             db.exec("ROLLBACK");

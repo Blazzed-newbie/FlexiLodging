@@ -3,7 +3,9 @@
 const crypto = require("node:crypto");
 const { transaction } = require("../database");
 const { hashPassword, verifyPassword, createSession } = require("../auth");
-const { PROPERTY_SELECT, formatProperty } = require("./owner");
+const { PROPERTY_SELECT, formatProperty, setAmenities } = require("./owner");
+const { HAS_PENDING_CHANGES_SQL, hasPendingChanges, approvePendingChanges, rejectPendingChanges } = require("../listing-review");
+const { PAYMENT_STATUS_SQL, reviewPayment, emailReceipt } = require("../qr-payments");
 const {
     HttpError, nowIso, sendJson, readJson, requireRole, requiredString, optionalString,
     validEmail, validPhone, parsePage, sessionCookie
@@ -11,6 +13,63 @@ const {
 
 const LISTING_STATUSES = new Set(["draft", "pending_approval", "published", "rejected", "suspended"]);
 const ACCOUNT_STATUSES = new Set(["active", "suspended"]);
+const DECISIONS = {
+    approve: { from: ["pending_approval", "rejected"], note: false },
+    reject: { from: ["pending_approval", "published", "suspended"], note: true },
+    suspend: { from: ["pending_approval", "published", "rejected", "draft"], note: true },
+    reinstate: { from: ["suspended"], note: true },
+    approve_changes: { from: ["published"], note: false },
+    reject_changes: { from: ["published"], note: true }
+};
+
+// Runs inside a transaction. Returns the resulting listing status.
+function applyDecision(db, admin, property, decision, note, timestamp) {
+    const needsPendingChanges = decision === "approve_changes" || decision === "reject_changes";
+    if (!DECISIONS[decision].from.includes(property.listing_status)) {
+        throw new HttpError(409, property.listing_status === "suspended"
+            ? "This listing is suspended. Lift the suspension or reject it instead."
+            : "That decision is not available while the listing is " + property.listing_status.replace("_", " ") + ".");
+    }
+    if (needsPendingChanges && !hasPendingChanges(db, property.id)) throw new HttpError(409, "This listing has no changes waiting for review.");
+    if (decision === "approve") {
+        const roomCount = Number(db.prepare(`SELECT COUNT(*) AS count FROM rooms
+            WHERE property_id = ? AND deleted_at IS NULL AND enabled = 1 AND review_status <> 'rejected'`).get(property.id).count);
+        if (!roomCount) throw new HttpError(409, "This property needs at least one enabled room before approval.");
+    }
+
+    let status = property.listing_status;
+    if (decision === "approve") {
+        status = "published";
+        approvePendingChanges(db, property.id, setAmenities);
+        db.prepare(`UPDATE properties SET listing_status = 'published', is_active = 1, approval_note = '',
+            approved_by = ?, approved_at = ?, rejected_by = NULL, rejected_at = NULL, rejection_reason = '', updated_at = ? WHERE id = ?`)
+            .run(admin.id, timestamp, timestamp, property.id);
+    } else if (decision === "reject") {
+        status = "rejected";
+        db.prepare(`UPDATE properties SET listing_status = 'rejected', is_active = 0, approval_note = ?, approved_by = NULL,
+            approved_at = NULL, rejected_by = ?, rejected_at = ?, rejection_reason = ?, updated_at = ? WHERE id = ?`)
+            .run(note, admin.id, timestamp, note, timestamp, property.id);
+    } else if (decision === "suspend") {
+        status = "suspended";
+        db.prepare("UPDATE properties SET listing_status = 'suspended', approval_note = ?, updated_at = ? WHERE id = ?")
+            .run(note, timestamp, property.id);
+    } else if (decision === "reinstate") {
+        // Only a listing that was approved before the suspension returns to the public site directly.
+        status = property.approved_at ? "published" : "pending_approval";
+        db.prepare("UPDATE properties SET listing_status = ?, approval_note = '', updated_at = ? WHERE id = ?")
+            .run(status, timestamp, property.id);
+    } else if (decision === "approve_changes") {
+        approvePendingChanges(db, property.id, setAmenities);
+        db.prepare("UPDATE properties SET approved_by = ?, approved_at = ?, updated_at = ? WHERE id = ?")
+            .run(admin.id, timestamp, timestamp, property.id);
+    } else {
+        rejectPendingChanges(db, property.id, note);
+        db.prepare("UPDATE properties SET updated_at = ? WHERE id = ?").run(timestamp, property.id);
+    }
+    recordActivity(db, admin.id, "property_" + decision, "property", property.id,
+        "Property " + decision.replace("_", " ") + ": " + property.name + (note ? " · " + note : ""), timestamp);
+    return status;
+}
 
 function recordActivity(db, adminId, action, entityType, entityId, summary, timestamp) {
     db.prepare(`INSERT INTO admin_activity (id, actor_id, action, entity_type, entity_id, summary, created_at)
@@ -32,10 +91,13 @@ function overviewData(db, admin) {
         (SELECT COUNT(*) FROM user_roles WHERE role = 'owner') AS owners,
         (SELECT COUNT(*) FROM properties WHERE deleted_at IS NULL) AS totalProperties,
         (SELECT COUNT(*) FROM properties WHERE listing_status = 'pending_approval' AND deleted_at IS NULL) AS pendingProperties,
+        (SELECT COUNT(*) FROM properties p WHERE p.listing_status = 'published' AND p.deleted_at IS NULL AND ${HAS_PENDING_CHANGES_SQL}) AS pendingChanges,
+        (SELECT COUNT(*) FROM properties WHERE listing_status = 'suspended' AND deleted_at IS NULL) AS suspendedProperties,
         (SELECT COUNT(*) FROM properties WHERE listing_status = 'published' AND deleted_at IS NULL) AS approvedProperties,
         (SELECT COUNT(*) FROM properties WHERE listing_status = 'rejected' AND deleted_at IS NULL) AS rejectedProperties,
         (SELECT COUNT(*) FROM bookings) AS totalBookings,
         (SELECT COUNT(*) FROM bookings WHERE status = 'pending') AS pendingBookings,
+        (SELECT COUNT(*) FROM qr_payments qp JOIN bookings b ON b.id = qp.booking_id WHERE qp.status = 'submitted' AND b.status = 'pending') AS paymentsToCheck,
         (SELECT COUNT(*) FROM owner_profiles WHERE verification_status = 'pending') AS pendingOwners`).get();
     const stats = Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, Number(value)]));
     const recentActivity = db.prepare(`SELECT action, summary, created_at AS createdAt, actorName FROM (
@@ -197,6 +259,7 @@ async function handleAdmin(req, res, ctx, url) {
         const clauses = [url.searchParams.get("includeArchived") === "true" ? "1 = 1" : "p.deleted_at IS NULL"];
         const params = [];
         if (LISTING_STATUSES.has(status)) { clauses.push("p.listing_status = ?"); params.push(status); }
+        if (status === "review_queue") clauses.push(`(p.listing_status = 'pending_approval' OR (p.listing_status = 'published' AND ${HAS_PENDING_CHANGES_SQL}))`);
         if (search) {
             clauses.push("(p.name LIKE ? OR p.municipality LIKE ? OR p.district LIKE ? OR d.name LIKE ? OR u.full_name LIKE ? OR u.email LIKE ? COLLATE NOCASE)");
             for (let i = 0; i < 6; i++) params.push("%" + search + "%");
@@ -209,12 +272,13 @@ async function handleAdmin(req, res, ctx, url) {
             p.rejection_reason AS rejectionReason, d.name AS destinationName, p.province, p.district, p.municipality, p.street_address AS streetAddress,
             u.id AS ownerId, u.full_name AS ownerName, u.email AS ownerEmail, u.phone AS ownerPhone, u.account_status AS ownerAccountStatus,
             op.business_name AS businessName, op.verification_status AS ownerVerificationStatus,
+            (p.listing_status = 'published' AND ${HAS_PENDING_CHANGES_SQL}) AS hasPendingChanges,
             (SELECT COUNT(*) FROM rooms r WHERE r.property_id = p.id AND r.deleted_at IS NULL AND r.enabled = 1) AS enabledRoomCount,
             (SELECT pi.file_key FROM property_images pi WHERE pi.property_id = p.id ORDER BY pi.is_primary DESC, pi.created_at, pi.id LIMIT 1) AS coverImage
             FROM properties p JOIN users u ON u.id = p.owner_user_id JOIN owner_profiles op ON op.user_id = u.id
             JOIN destinations d ON d.id = p.destination_id WHERE ${where}
             ORDER BY CASE p.listing_status WHEN 'pending_approval' THEN 0 WHEN 'published' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END, p.created_at DESC LIMIT ? OFFSET ?`)
-            .all(...params, limit, offset).map(item => ({ ...item, isActive: Boolean(item.isActive), isArchived: Boolean(item.deletedAt), coverImage: item.coverImage ? "/uploads/" + item.coverImage : null }));
+            .all(...params, limit, offset).map(item => ({ ...item, isActive: Boolean(item.isActive), hasPendingChanges: Boolean(item.hasPendingChanges), isArchived: Boolean(item.deletedAt), coverImage: item.coverImage ? "/uploads/" + item.coverImage : null }));
         sendJson(res, 200, { data: properties, total, page, limit });
         return true;
     }
@@ -223,9 +287,9 @@ async function handleAdmin(req, res, ctx, url) {
     if (req.method === "POST" && propertyDecision) {
         const body = await readJson(req);
         const decision = requiredString(body.decision, "Decision", 20);
-        if (!["approve", "reject", "suspend"].includes(decision)) {
+        if (!Object.hasOwn(DECISIONS, decision)) {
             logModeration("rejected-invalid-decision", { adminId: admin.id, propertyId: propertyDecision[1], decision });
-            throw new HttpError(400, "Choose approve, reject, or suspend.");
+            throw new HttpError(400, "Choose approve, reject, suspend, reinstate, approve_changes or reject_changes.");
         }
         const note = optionalString(body.note, "Decision note", 1000);
         const property = db.prepare("SELECT * FROM properties WHERE id = ? AND deleted_at IS NULL").get(propertyDecision[1]);
@@ -233,35 +297,15 @@ async function handleAdmin(req, res, ctx, url) {
             logModeration("rejected-property-not-found", { adminId: admin.id, propertyId: propertyDecision[1], decision });
             throw new HttpError(404, "Property not found.");
         }
-        if (decision !== "approve" && note.length < 3) {
+        if (DECISIONS[decision].note && note.length < 3) {
             logModeration("rejected-missing-reason", { adminId: admin.id, propertyId: property.id, decision });
-            throw new HttpError(400, "Provide a reason for rejection or suspension.");
+            throw new HttpError(400, "Provide a reason for this decision (at least 3 characters).");
         }
         const timestamp = nowIso();
-        let status = decision === "approve" ? "published" : decision === "reject" ? "rejected" : "suspended";
-        if (decision === "approve") {
-            const roomCount = Number(db.prepare("SELECT COUNT(*) AS count FROM rooms WHERE property_id = ? AND deleted_at IS NULL AND enabled = 1").get(property.id).count);
-            if (!roomCount) {
-                logModeration("rejected-no-enabled-room", { adminId: admin.id, propertyId: property.id, decision });
-                throw new HttpError(409, "This property needs at least one enabled room before approval.");
-            }
+        if (body.expectedUpdatedAt != null && body.expectedUpdatedAt !== property.updated_at) {
+            throw new HttpError(409, "The owner changed this listing after you opened it. Review the latest version and decide again.");
         }
-        transaction(db, () => {
-            if (decision === "approve") {
-                db.prepare(`UPDATE properties SET listing_status = 'published', is_active = 1, approval_note = '',
-                    approved_by = ?, approved_at = ?, rejected_by = NULL, rejected_at = NULL, rejection_reason = '', updated_at = ? WHERE id = ?`)
-                    .run(admin.id, timestamp, timestamp, property.id);
-            } else if (decision === "reject") {
-                db.prepare(`UPDATE properties SET listing_status = 'rejected', is_active = 0, approval_note = ?, approved_by = NULL,
-                    approved_at = NULL, rejected_by = ?, rejected_at = ?, rejection_reason = ?, updated_at = ? WHERE id = ?`)
-                    .run(note, admin.id, timestamp, note, timestamp, property.id);
-            } else {
-                db.prepare(`UPDATE properties SET listing_status = 'suspended', is_active = 0, approval_note = ?, updated_at = ? WHERE id = ?`)
-                    .run(note, timestamp, property.id);
-            }
-            recordActivity(db, admin.id, "property_" + decision, "property", property.id,
-                "Property " + decision + ": " + property.name + (note ? " · " + note : ""), timestamp);
-        });
+        const status = transaction(db, () => applyDecision(db, admin, property, decision, note, timestamp));
         logModeration("persisted", { adminId: admin.id, propertyId: property.id, decision, listingStatus: status });
         sendJson(res, 200, { ok: true, listingStatus: status, approvedBy: decision === "approve" ? admin.id : null,
             approvedAt: decision === "approve" ? timestamp : null, rejectedBy: decision === "reject" ? admin.id : null,
@@ -271,8 +315,7 @@ async function handleAdmin(req, res, ctx, url) {
 
     const propertyDetail = route.match(/^\/api\/admin\/properties\/([^/]+)$/);
     if (req.method === "GET" && propertyDetail) {
-        const row = db.prepare(PROPERTY_SELECT + ` JOIN users u ON u.id = p.owner_user_id
-            JOIN owner_profiles op ON op.user_id = u.id WHERE p.id = ?`).get(propertyDetail[1]);
+        const row = db.prepare(PROPERTY_SELECT + " WHERE p.id = ?").get(propertyDetail[1]);
         if (!row) throw new HttpError(404, "Property not found.");
         const property = formatProperty(db, row, true);
         property.approvedBy = row.approved_by;
@@ -281,11 +324,12 @@ async function handleAdmin(req, res, ctx, url) {
         property.rejectedAt = row.rejected_at;
         property.rejectionReason = row.rejection_reason || "";
         property.deletedAt = row.deleted_at;
-        property.owner = {
-            id: row.owner_user_id, fullName: row.full_name, email: row.email, phone: row.phone,
-            accountStatus: row.account_status, businessName: row.business_name,
-            verificationStatus: row.verification_status, verificationNote: row.verification_note
-        };
+        property.owner = db.prepare(`SELECT u.id, u.full_name AS fullName, u.email, u.phone, u.account_status AS accountStatus,
+            op.business_name AS businessName, op.verification_status AS verificationStatus, op.verification_note AS verificationNote
+            FROM users u LEFT JOIN owner_profiles op ON op.user_id = u.id WHERE u.id = ?`).get(row.owner_user_id);
+        property.moderationHistory = db.prepare(`SELECT aa.action, aa.summary, aa.created_at AS createdAt, u.full_name AS actorName
+            FROM admin_activity aa JOIN users u ON u.id = aa.actor_id
+            WHERE aa.entity_type = 'property' AND aa.entity_id = ? ORDER BY aa.created_at DESC LIMIT 50`).all(row.id);
         sendJson(res, 200, { property });
         return true;
     }
@@ -305,10 +349,35 @@ async function handleAdmin(req, res, ctx, url) {
             b.guest_name AS guestName, b.guest_email AS guestEmail, b.guest_phone AS guestPhone,
             b.checkin_date AS checkinDate, b.checkout_date AS checkoutDate, b.adults, b.children, b.room_count AS roomCount,
             b.nightly_price_npr AS nightlyPriceNpr, b.total_price_npr AS totalPriceNpr, b.status,
-            b.payment_status AS paymentStatus, b.status_reason AS statusReason, b.created_at AS createdAt, b.updated_at AS updatedAt
-            FROM bookings b JOIN properties p ON p.id = b.property_id JOIN rooms r ON r.id = b.room_id WHERE ${where}
-            ORDER BY b.created_at DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
+            ${PAYMENT_STATUS_SQL} AS paymentStatus, qp.amount_inr AS amountInr, qp.payer_reference AS payerReference,
+            qp.received_inr AS receivedInr, qp.email_status AS emailStatus, qp.email_error AS emailError, b.status_reason AS statusReason, b.created_at AS createdAt, b.updated_at AS updatedAt
+            FROM bookings b JOIN properties p ON p.id = b.property_id JOIN rooms r ON r.id = b.room_id
+            LEFT JOIN qr_payments qp ON qp.booking_id = b.id WHERE ${where}
+            ORDER BY (qp.status = 'submitted' AND b.status = 'pending') DESC, b.created_at DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
         sendJson(res, 200, { data: bookings, total, page, limit });
+        return true;
+    }
+
+    if (req.method === "GET" && route === "/api/admin/payments-to-check") {
+        sendJson(res, 200, { count: overviewData(db, admin).stats.paymentsToCheck });
+        return true;
+    }
+
+    const paymentAction = route.match(/^\/api\/admin\/bookings\/([^/]+)\/payment(\/email)?$/);
+    if (req.method === "POST" && paymentAction) {
+        const body = await readJson(req);
+        const reference = paymentAction[1];
+        if (!paymentAction[2]) {
+            transaction(db, () => {
+                const summary = reviewPayment(db, admin.id, reference, body);
+                recordActivity(db, admin.id, "payment_" + body.decision, "booking", reference, summary);
+            });
+            if (body.decision !== "received") {
+                sendJson(res, 200, { ok: true });
+                return true;
+            }
+        }
+        sendJson(res, 200, { ok: true, email: await emailReceipt(db, ctx.env, reference) });
         return true;
     }
 
@@ -325,12 +394,13 @@ async function handleAdmin(req, res, ctx, url) {
         const totals = db.prepare(`SELECT COUNT(*) AS bookings, COALESCE(SUM(total_price_npr), 0) AS estimatedBookingValueNpr,
             COALESCE(SUM(CASE WHEN payment_status = 'simulated_recorded' THEN total_price_npr ELSE 0 END), 0) AS simulatedRecordedNpr
             FROM bookings`).get();
+        const receivedInr = Number(db.prepare("SELECT COALESCE(SUM(received_inr), 0) AS total FROM qr_payments WHERE status = 'received'").get().total);
         sendJson(res, 200, {
             propertyStatus: propertyStatus.map(item => ({ status: item.status, count: Number(item.count) })),
             bookingStatus: bookingStatus.map(item => ({ status: item.status, count: Number(item.count) })),
             propertyDestinations: propertyDestinations.map(item => ({ ...item, properties: Number(item.properties), publishedProperties: Number(item.publishedProperties || 0) })),
-            monthlyBookings, totals: { bookings: Number(totals.bookings), estimatedBookingValueNpr: Number(totals.estimatedBookingValueNpr), simulatedRecordedNpr: Number(totals.simulatedRecordedNpr) },
-            note: "Booking values are stored in NPR; payment records are simulated and do not represent money collected."
+            monthlyBookings, totals: { bookings: Number(totals.bookings), estimatedBookingValueNpr: Number(totals.estimatedBookingValueNpr), simulatedRecordedNpr: Number(totals.simulatedRecordedNpr), receivedInr },
+            note: "Booking values are stored in NPR and are estimates. Received by QR is the total in Indian rupees that an administrator marked as received."
         });
         return true;
     }

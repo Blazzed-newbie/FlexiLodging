@@ -9,11 +9,14 @@ const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { DatabaseSync } = require("node:sqlite");
 const { test, before, after } = require("node:test");
+const { openDatabase } = require("../database");
 
 const project = path.resolve(__dirname, "..");
 let tempDirectory;
 let serverProcess;
 let baseUrl;
+let serverPort;
+let serverEnvironment;
 let processOutput = "";
 
 async function freePort() {
@@ -35,6 +38,26 @@ async function waitForServer() {
         await new Promise(resolve => setTimeout(resolve, 150));
     }
     throw new Error("Server did not start: " + processOutput);
+}
+
+function startTestServer() {
+    serverProcess = spawn(process.execPath, [path.join(project, "server.js")], {
+        cwd: project,
+        env: serverEnvironment,
+        stdio: ["ignore", "pipe", "pipe"]
+    });
+    serverProcess.stdout.on("data", chunk => { processOutput += chunk.toString(); });
+    serverProcess.stderr.on("data", chunk => { processOutput += chunk.toString(); });
+}
+
+async function restartTestServer() {
+    const previous = serverProcess;
+    if (previous && previous.exitCode == null) {
+        previous.kill("SIGTERM");
+        await new Promise(resolve => previous.once("exit", resolve));
+    }
+    startTestServer();
+    await waitForServer();
 }
 
 async function request(pathname, options) {
@@ -67,25 +90,22 @@ function dateAfter(days) {
 
 before(async () => {
     tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "flexilodging-owner-"));
-    const port = await freePort();
-    baseUrl = "http://127.0.0.1:" + port;
-    serverProcess = spawn(process.execPath, [path.join(project, "server.js")], {
-        cwd: project,
-        env: {
-            ...process.env,
-            HOST: "127.0.0.1",
-            PORT: String(port),
-            NODE_ENV: "test",
-            FLEXILODGING_DB_PATH: path.join(tempDirectory, "workflow.sqlite"),
-            FLEXILODGING_UPLOAD_DIR: path.join(tempDirectory, "uploads"),
-            FLEXILODGING_ADMIN_EMAIL: "admin@example.test",
-            FLEXILODGING_ADMIN_PASSWORD: "Smoke-Admin-Password-123",
-            FLEXILODGING_ADMIN_NAME: "Smoke Test Admin"
-        },
-        stdio: ["ignore", "pipe", "pipe"]
-    });
-    serverProcess.stdout.on("data", chunk => { processOutput += chunk.toString(); });
-    serverProcess.stderr.on("data", chunk => { processOutput += chunk.toString(); });
+    serverPort = await freePort();
+    baseUrl = "http://127.0.0.1:" + serverPort;
+    serverEnvironment = {
+        FLEXILODGING_UPI_ID: "", SMTP_USER: "", SMTP_PASSWORD: "", // a real .env must not reach the tests
+        ...process.env,
+        HOST: "127.0.0.1",
+        PORT: String(serverPort),
+        NODE_ENV: "test",
+        FLEXILODGING_HOTELS: "off",
+        FLEXILODGING_DB_PATH: path.join(tempDirectory, "workflow.sqlite"),
+        FLEXILODGING_UPLOAD_DIR: path.join(tempDirectory, "uploads"),
+        FLEXILODGING_ADMIN_EMAIL: "admin@example.test",
+        FLEXILODGING_ADMIN_PASSWORD: "Smoke-Admin-Password-123",
+        FLEXILODGING_ADMIN_NAME: "Smoke Test Admin"
+    };
+    startTestServer();
     await waitForServer();
 });
 
@@ -377,8 +397,87 @@ test("owner, moderator, traveller booking, inventory, reviews, and history workf
     const outsideMapBounds = await request("/api/public/properties?minLat=27&maxLat=27.9&minLng=85&maxLng=86");
     assert.equal(outsideMapBounds.response.status, 200);
     assert.equal(outsideMapBounds.data.total, 0, "properties outside the map bounds must not be returned");
+    const textSearch = await request("/api/public/properties?q=Pokhara");
+    assert.equal(textSearch.response.status, 200, JSON.stringify(textSearch.data));
+    assert.equal(textSearch.data.total, 1, "destination text search includes its joined destination record");
     const publishedImage = await request(propertyImages[1].url);
     assert.equal(publishedImage.response.status, 200, "approved listing photos are publicly served");
+
+    const unauthenticatedQuote = await request("/api/traveller/booking-quote", {
+        method: "POST", body: { roomId, checkinDate: dateAfter(12), checkoutDate: dateAfter(14), adults: 2, children: 0, roomCount: 1 }
+    });
+    assert.equal(unauthenticatedQuote.response.status, 401, "checkout quotes require a signed-in traveller");
+    const unauthenticatedCreate = await request("/api/traveller/bookings", {
+        method: "POST", body: {
+            roomId, checkinDate: dateAfter(12), checkoutDate: dateAfter(14), adults: 2, children: 0, roomCount: 1,
+            idempotencyKey: crypto.randomUUID(), paymentMethod: "pay_at_property"
+        }
+    });
+    assert.equal(unauthenticatedCreate.response.status, 401, "unauthenticated customers cannot create bookings");
+    const invalidCustomerDates = await request("/api/traveller/booking-quote", {
+        method: "POST", cookie: travellerCookie, body: { roomId, checkinDate: "2026-02-30", checkoutDate: "2026-03-02", adults: 1, children: 0, roomCount: 1 }
+    });
+    assert.equal(invalidCustomerDates.response.status, 400, "invalid customer booking dates are rejected by the backend");
+    const bookingDetails = { roomId, checkinDate: dateAfter(12), checkoutDate: dateAfter(14), adults: 2, children: 0, roomCount: 1 };
+    const quote = await request("/api/traveller/booking-quote", { method: "POST", cookie: travellerCookie, body: bookingDetails });
+    assert.equal(quote.response.status, 200, JSON.stringify(quote.data));
+    assert.equal(quote.data.quote.totalAmount, 16000, "server quote must calculate two nights at the saved NPR nightly rate");
+    assert.equal(quote.data.quote.availability, "available");
+    const idempotencyKey = crypto.randomUUID();
+    const confirmedBooking = await request("/api/traveller/bookings", {
+        method: "POST", cookie: travellerCookie, body: { ...bookingDetails, idempotencyKey, paymentMethod: "pay_at_property" }
+    });
+    assert.equal(confirmedBooking.response.status, 201, JSON.stringify(confirmedBooking.data));
+    assert.equal(confirmedBooking.data.booking.customerId, travellerRegistration.data.user.id);
+    assert.equal(confirmedBooking.data.booking.bookingStatus, "confirmed");
+    assert.equal(confirmedBooking.data.booking.paymentStatus, "pending");
+    assert.equal(confirmedBooking.data.booking.paymentMethod, "pay_at_property");
+    assert.equal(confirmedBooking.data.booking.totalAmount, 16000);
+    assert.match(confirmedBooking.data.booking.bookingReference, /^FL-\d{4}-[A-F0-9]{24}$/);
+    await restartTestServer();
+    const persistedDb = new DatabaseSync(path.join(tempDirectory, "workflow.sqlite"));
+    assert.equal(Number(persistedDb.prepare("PRAGMA user_version").get().user_version), 7);
+    persistedDb.close();
+    const persistedTrips = await request("/api/traveller/bookings", { cookie: travellerCookie });
+    assert.equal(persistedTrips.response.status, 200, JSON.stringify(persistedTrips.data));
+    assert.ok(persistedTrips.data.data.some(item => item.id === confirmedBooking.data.booking.id),
+        "the authenticated booking must persist and remain visible after a server restart");
+    const duplicateBooking = await request("/api/traveller/bookings", {
+        method: "POST", cookie: travellerCookie, body: { ...bookingDetails, idempotencyKey, paymentMethod: "pay_at_property" }
+    });
+    assert.equal(duplicateBooking.response.status, 200, "a retry with the same idempotency key must not create another booking");
+    assert.equal(duplicateBooking.data.idempotent, true);
+    assert.equal(duplicateBooking.data.booking.id, confirmedBooking.data.booking.id);
+    const trips = await request("/api/traveller/bookings", { cookie: travellerCookie });
+    assert.equal(trips.response.status, 200, JSON.stringify(trips.data));
+    assert.equal(trips.data.total, 1);
+    assert.equal(trips.data.data[0].propertyId, propertyId);
+    const bookingDetailsResponse = await request("/api/traveller/bookings/" + confirmedBooking.data.booking.bookingReference, { cookie: travellerCookie });
+    assert.equal(bookingDetailsResponse.response.status, 200);
+    assert.equal(bookingDetailsResponse.data.booking.customerName, "Test Traveller");
+    const confirmation = await request("/api/traveller/bookings/" + confirmedBooking.data.booking.bookingReference + "/confirmation", { cookie: travellerCookie });
+    assert.equal(confirmation.response.status, 200);
+    assert.equal(confirmation.data.confirmation.bookingStatus, "confirmed");
+    assert.equal(confirmation.data.confirmation.paymentStatus, "pending");
+    const checkoutPage = await pageRequest("/payment.html", travellerCookie);
+    assert.equal(checkoutPage.response.status, 200);
+    assert.match(checkoutPage.html, /Confirm Booking/);
+    const unauthenticatedCheckoutPage = await pageRequest("/payment.html");
+    assert.equal(unauthenticatedCheckoutPage.response.status, 302);
+    const otherTravellerRegistration = await request("/api/auth/register-traveller", {
+        method: "POST", body: { fullName: "Other Traveller", email: "other-traveller@example.test", phone: "+977-9800000012", password: "Other-Traveller-Password-123" }
+    });
+    assert.equal(otherTravellerRegistration.response.status, 201);
+    const otherBookingDetail = await request("/api/traveller/bookings/" + confirmedBooking.data.booking.bookingReference, { cookie: otherTravellerRegistration.cookie });
+    assert.equal(otherBookingDetail.response.status, 404, "customers must not access another customer's booking details");
+    const otherTrips = await request("/api/traveller/bookings", { cookie: otherTravellerRegistration.cookie });
+    assert.equal(otherTrips.data.total, 0, "My Trips must only return the signed-in customer's actual bookings");
+    const overbookedRequest = await request("/api/traveller/bookings", {
+        method: "POST", cookie: travellerCookie, body: {
+            ...bookingDetails, roomCount: 2, idempotencyKey: crypto.randomUUID(), paymentMethod: "pay_at_property"
+        }
+    });
+    assert.equal(overbookedRequest.response.status, 409, "confirmed customer bookings must reserve inventory and prevent overbooking");
 
     const checkin = dateAfter(2);
     const checkout = dateAfter(4);
@@ -423,7 +522,7 @@ test("owner, moderator, traveller booking, inventory, reviews, and history workf
     assert.equal(ownerBookings.data.data[0].guestEmail, "traveller@example.test");
     const dashboard = await request("/api/owner/dashboard", { cookie: ownerCookie });
     assert.equal(dashboard.data.counts.pending, 1);
-    assert.equal(dashboard.data.counts.estimated_revenue_npr, 0, "pending requests are excluded from the estimate");
+    assert.equal(dashboard.data.counts.estimated_revenue_npr, 16000, "only the already-confirmed customer booking is included in the estimate");
     const confirmed = await request("/api/owner/bookings/" + booking.data.booking.reference + "/status", {
         method: "POST", cookie: ownerCookie, body: { status: "confirmed" }
     });
@@ -431,7 +530,7 @@ test("owner, moderator, traveller booking, inventory, reviews, and history workf
     assert.equal(confirmed.data.booking.status, "confirmed");
     assert.equal(confirmed.data.booking.paymentStatus, "simulated_unpaid");
     const earnings = await request("/api/owner/earnings", { cookie: ownerCookie });
-    assert.equal(earnings.data.totals.estimatedValueNpr, 32000);
+    assert.equal(earnings.data.totals.estimatedValueNpr, 48000, "confirmed bookings contribute estimated value, never collected payments");
     assert.equal(earnings.data.totals.simulatedRecordedNpr, 0);
     const adminBookings = await request("/api/admin/bookings?status=confirmed", { cookie: adminCookie });
     assert.equal(adminBookings.response.status, 200);
@@ -456,6 +555,10 @@ test("owner, moderator, traveller booking, inventory, reviews, and history workf
         method: "POST", cookie: ownerCookie, body: { roomId, startDate: blockStart, endDate: blockEnd, unitsBlocked: 2, reason: "Maintenance" }
     });
     assert.equal(block.response.status, 201, JSON.stringify(block.data));
+    const blockedCustomerQuote = await request("/api/traveller/booking-quote", {
+        method: "POST", cookie: travellerCookie, body: { roomId, checkinDate: blockStart, checkoutDate: blockEnd, adults: 1, children: 0, roomCount: 1 }
+    });
+    assert.equal(blockedCustomerQuote.response.status, 409, "customer checkout quotes reject manually blocked inventory");
     const blockedBooking = await request("/api/public/bookings", {
         method: "POST", cookie: travellerCookie, body: { roomId, checkinDate: blockStart, checkoutDate: blockEnd, adults: 1, children: 0, roomCount: 1 }
     });
@@ -532,6 +635,14 @@ test("owner, moderator, traveller booking, inventory, reviews, and history workf
     assert.equal(archive.data.historyPreserved, true);
     const hiddenListing = await request("/api/public/properties/" + propertyId);
     assert.equal(hiddenListing.response.status, 404);
+    const customerBookedProperty = await request("/api/public/properties/" + propertyId, { cookie: travellerCookie });
+    assert.equal(customerBookedProperty.response.status, 200, "a customer can reopen a booked property after it is no longer public");
+    assert.equal(customerBookedProperty.data.property.id, propertyId);
+    const customerBookedImage = await request(propertyImages[1].url, { cookie: travellerCookie });
+    assert.equal(customerBookedImage.response.status, 200, "a customer can still view a photo for their own historical booking");
+    const customerTripsAfterArchive = await request("/api/traveller/bookings", { cookie: travellerCookie });
+    assert.equal(customerTripsAfterArchive.data.data.some(item => item.id === confirmedBooking.data.booking.id), true,
+        "archiving a property must not remove its customer's trip history");
     const history = await request("/api/owner/bookings?search=" + booking.data.booking.reference, { cookie: ownerCookie });
     assert.equal(history.data.total, 1, "archiving a property must not delete historical bookings");
 
@@ -541,4 +652,24 @@ test("owner, moderator, traveller booking, inventory, reviews, and history workf
     assert.equal(adminLogout.response.status, 200);
     const adminAfterLogout = await request("/api/admin/overview", { cookie: adminCookie });
     assert.equal(adminAfterLogout.response.status, 401);
+
+    const migrationCopyPath = path.join(tempDirectory, "migration-copy.sqlite");
+    const migrationSource = new DatabaseSync(path.join(tempDirectory, "workflow.sqlite"));
+    const preservedCounts = {
+        bookings: Number(migrationSource.prepare("SELECT COUNT(*) AS count FROM bookings").get().count),
+        payments: Number(migrationSource.prepare("SELECT COUNT(*) AS count FROM payment_records").get().count),
+        reviews: Number(migrationSource.prepare("SELECT COUNT(*) AS count FROM reviews").get().count)
+    };
+    migrationSource.exec("VACUUM INTO '" + migrationCopyPath.replace(/'/g, "''") + "'");
+    migrationSource.close();
+    const downgradeVersion = new DatabaseSync(migrationCopyPath);
+    downgradeVersion.exec("PRAGMA user_version = 4");
+    downgradeVersion.close();
+    const migratedDb = openDatabase(migrationCopyPath);
+    assert.equal(Number(migratedDb.prepare("PRAGMA user_version").get().user_version), 7);
+    assert.equal(Number(migratedDb.prepare("SELECT COUNT(*) AS count FROM bookings").get().count), preservedCounts.bookings);
+    assert.equal(Number(migratedDb.prepare("SELECT COUNT(*) AS count FROM payment_records").get().count), preservedCounts.payments);
+    assert.equal(Number(migratedDb.prepare("SELECT COUNT(*) AS count FROM reviews").get().count), preservedCounts.reviews);
+    assert.deepEqual(migratedDb.prepare("PRAGMA foreign_key_check").all(), [], "schema migration must preserve valid customer, property, payment, and review references");
+    migratedDb.close();
 });

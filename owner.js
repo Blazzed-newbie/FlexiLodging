@@ -4,7 +4,7 @@
     const state = {
         user: null, isAdmin: false, properties: [], rooms: [], selectedProperty: "", editingProperty: null, editingRoom: null,
         propertyFiles: [], roomFiles: [], propertyPrimaryIndex: 0, roomPrimaryIndex: 0,
-        bookingPage: 1, bookingTotal: 0, adminBookingPage: 1, adminBookingTotal: 0, availabilityMonth: new Date().toISOString().slice(0, 7), availability: [],
+        bookingPage: 1, bookingTotal: 0, adminBookingPage: 1, adminBookingTotal: 0, availabilityMonth: nepalToday().slice(0, 7), availability: [],
         destinations: [], adminPropertyStatus: "pending_approval", requestSequence: 0
     };
 
@@ -12,7 +12,42 @@
     const $$ = selector => Array.from(document.querySelectorAll(selector));
     const toast = $("#toast");
     const workspaceAlert = $("#workspaceAlert");
-    const today = new Date().toISOString().slice(0, 10);
+    const today = nepalToday();
+    const REVIEW_FIELD_LABELS = {
+        name: "Name", propertyType: "Property type", description: "Description", contactPhone: "Contact phone", contactEmail: "Contact email",
+        destinationId: "Destination", province: "Province", district: "District", municipality: "Municipality", streetAddress: "Street address",
+        latitude: "Latitude", longitude: "Longitude", maxGuestCapacity: "Guest capacity", houseRules: "House rules", amenities: "Amenities",
+        roomType: "Room type", maxAdults: "Adults", maxChildren: "Children", nightlyPriceNpr: "Nightly price"
+    };
+    const MODERATION_ACTIONS = {
+        approve: { title: "Approve this property?", label: "Approve", done: "Property approved.", description: "The listing becomes public when its owner is verified and it is active." },
+        reject: { title: "Reject this property?", label: "Reject", done: "Property rejected.", reason: true, description: "The owner will see the reason and can edit and resubmit the listing." },
+        suspend: { title: "Suspend this property?", label: "Suspend", done: "Property suspended.", reason: true, description: "The listing is hidden immediately and the owner cannot change or submit it until the suspension is lifted." },
+        reinstate: { title: "Lift this suspension?", label: "Lift suspension", done: "Suspension lifted.", reason: true, description: "A previously approved listing returns to its approved state; otherwise it goes back to the review queue. The suspension stays in the moderation history." },
+        approve_changes: { title: "Approve these changes?", label: "Approve changes", done: "Changes approved and published.", description: "All proposed details, rooms and photos replace the version travellers see now." },
+        reject_changes: { title: "Reject these changes?", label: "Reject changes", done: "Changes rejected. The approved version stays public.", reason: true, description: "The approved version stays public. The owner will see the reason." }
+    };
+
+    function nepalToday() {
+        return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kathmandu", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    }
+
+    // Blocks repeat submissions while a request is in flight.
+    async function withFormLock(form, task) {
+        if (form.dataset.busy === "true") return;
+        form.dataset.busy = "true";
+        const buttons = Array.from(form.querySelectorAll("button[type=submit]"));
+        buttons.forEach(button => { button.disabled = true; });
+        try { await task(); }
+        finally {
+            form.dataset.busy = "false";
+            buttons.forEach(button => { button.disabled = false; });
+        }
+    }
+
+    function badge(text, status) {
+        return ' <span class="status-badge status-' + escapeHtml(status) + '">' + escapeHtml(text) + '</span>';
+    }
 
     function escapeHtml(value) {
         return String(value == null ? "" : value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -27,6 +62,11 @@
         if (!value) return "—";
         const date = new Date(value.length === 10 ? value + "T12:00:00" : value);
         return Number.isNaN(date.getTime()) ? escapeHtml(value) : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(date);
+    }
+
+    function paymentLabel(status) {
+        return { pending: "Pay at the property", not_applicable: "Pay at the property", simulated_unpaid: "Not paid yet", simulated_recorded: "Marked as paid",
+            qr_awaiting_payment: "Not paid yet", qr_submitted: "Payment to check", qr_received: "Payment received", qr_not_received: "Payment not found" }[status] || "";
     }
 
     function titleCase(value) {
@@ -139,6 +179,7 @@
         if (state.isAdmin) {
             setScreen("admin-overview");
             loadAdminOverview();
+            refreshPaymentCount();
         } else {
             $("#welcomeName").textContent = user.fullName.split(/\s+/)[0];
             updateVerification(user);
@@ -173,7 +214,7 @@
         $("#mobileMenu").setAttribute("aria-expanded", "false");
         if (state.isAdmin) {
             if (name === "admin-overview") loadAdminOverview();
-            if (name === "admin-pending") loadAdminProperties("pending_approval", "adminPendingList");
+            if (name === "admin-pending") loadAdminProperties("review_queue", "adminPendingList");
             if (name === "admin-approved") loadAdminProperties("published", "adminApprovedList");
             if (name === "admin-rejected") loadAdminProperties("rejected", "adminRejectedList");
             if (name === "admin-properties") loadAdminProperties();
@@ -264,10 +305,11 @@
             '<td>' + escapeHtml(row.guestName) + (compact ? "" : '<small>' + escapeHtml(row.guestEmail) + ' · ' + escapeHtml(row.guestPhone) + '</small>') + '</td>' +
             '<td>' + escapeHtml(row.propertyName) + '<small>' + escapeHtml(row.roomName || row.roomType || "") + '</small></td>' +
             '<td>' + escapeHtml(dateLabel(row.checkinDate || row.checkin)) + ' – ' + escapeHtml(dateLabel(row.checkoutDate || row.checkout)) + '</td>' +
-            '<td>' + escapeHtml(money(row.totalPriceNpr || row.totalNpr)) + '<small>' + escapeHtml(row.paymentStatus || "") + '</small></td>' +
+            '<td>' + escapeHtml(money(row.totalPriceNpr || row.totalNpr)) + '<small>' + escapeHtml(paymentLabel(row.paymentStatus)) + '</small></td>' +
             '<td><span class="status-badge status-' + escapeHtml(row.status) + '">' + escapeHtml(titleCase(row.status)) + '</span></td>' +
             (compact ? '' : '<td><div class="inline-actions">' + (row.status === "pending" ?
-                '<button class="table-action" data-booking-action="confirmed" data-booking="' + escapeHtml(row.reference) + '" type="button">Confirm</button><button class="table-action danger" data-booking-action="rejected" data-booking="' + escapeHtml(row.reference) + '" type="button">Reject</button>' :
+                (["qr_awaiting_payment", "qr_submitted", "qr_not_received"].includes(row.paymentStatus) ? "" :
+                '<button class="table-action" data-booking-action="confirmed" data-booking="' + escapeHtml(row.reference) + '" type="button">Confirm</button>') + '<button class="table-action danger" data-booking-action="rejected" data-booking="' + escapeHtml(row.reference) + '" type="button">Reject</button>' :
                 row.status === "confirmed" ? '<button class="table-action" data-booking-action="completed" data-booking="' + escapeHtml(row.reference) + '" type="button">Mark completed</button><button class="table-action danger" data-booking-action="cancelled" data-booking="' + escapeHtml(row.reference) + '" type="button">Cancel</button>' : "") + '</div></td>') +
             '</tr>').join("");
         return '<table><thead><tr><th>Reference</th><th>Guest</th><th>Property / room</th><th>Stay</th><th>Total</th><th>Status</th>' + (compact ? "" : "<th>Actions</th>") + '</tr></thead><tbody>' + body + '</tbody></table>';
@@ -285,13 +327,29 @@
         $("#propertyStatusBadge").className = "status-badge status-draft";
         $("#propertyImagePreviews").innerHTML = "";
         $("#savedPropertyImages").innerHTML = "";
+        renderPropertyFormState(null);
+    }
+
+    function renderPropertyFormState(property) {
+        const published = Boolean(property && property.listingStatus === "published");
+        const notice = $("#propertyReviewNotice");
+        $("#propertyDraftBtn").classList.toggle("hidden", published);
+        $("#propertySubmitBtn").textContent = published ? "Save changes" : "Save and submit for approval";
+        notice.textContent = !published ? "" : property.changesNote ? "Your last changes were not approved: " + property.changesNote + " The form shows your draft; the approved version is still public."
+            : property.hasPendingChanges ? "Changes are waiting for administrator review. Travellers still see the approved version."
+                : "This listing is approved. Changes to its details or photos are reviewed before travellers see them; check-in and check-out times update immediately.";
+        notice.classList.toggle("hidden", !published);
+        if (!property) return;
+        $("#propertyStatusBadge").textContent = titleCase(property.listingStatus) + (property.isActive ? "" : " · Inactive");
+        $("#propertyStatusBadge").className = "status-badge status-" + property.listingStatus;
     }
 
     async function editProperty(id) {
         try {
             const result = await api("/api/owner/properties/" + encodeURIComponent(id));
-            const property = result.property;
-            state.editingProperty = property;
+            const saved = result.property;
+            const property = { ...saved, ...(saved.pendingChanges || {}) };
+            state.editingProperty = saved;
             state.propertyFiles = [];
             state.propertyPrimaryIndex = 0;
             const form = $("#propertyForm");
@@ -304,9 +362,8 @@
                 maxGuestCapacity: property.maxGuestCapacity, amenities: property.amenities.join(", "), houseRules: property.houseRules
             })) form.elements[key].value = value == null ? "" : value;
             $("#propertyFormTitle").textContent = "Edit property";
-            $("#propertyStatusBadge").textContent = titleCase(property.listingStatus) + (property.isActive ? "" : " · Inactive");
-            $("#propertyStatusBadge").className = "status-badge status-" + property.listingStatus;
-            renderSavedImages("property", property.images);
+            renderPropertyFormState(saved);
+            renderSavedImages("property", saved.images);
             $("#propertyImagePreviews").innerHTML = "";
             setScreen("property-form");
         } catch (error) { handleWorkspaceError(error); }
@@ -346,7 +403,7 @@
 
     function renderSavedImages(kind, images) {
         const node = kind === "property" ? $("#savedPropertyImages") : $("#savedRoomImages");
-        node.innerHTML = images && images.length ? '<p class="saved-image-label">Saved photos · remove with care</p>' + images.map(image => '<div class="saved-image"><img src="' + escapeHtml(image.url) + '" alt="Saved listing photograph"/><button type="button" class="table-action ' + (image.isPrimary ? "is-primary" : "") + '" data-image-primary="' + kind + ':' + escapeHtml((kind === "property" ? state.editingProperty.id : state.editingRoom.id)) + ':' + escapeHtml(image.id) + '">' + (image.isPrimary ? "Cover image" : "Make cover") + '</button><button type="button" class="table-action image-remove" data-image-delete="' + kind + ':' + escapeHtml((kind === "property" ? state.editingProperty.id : state.editingRoom.id)) + ':' + escapeHtml(image.id) + '">Remove</button></div>').join("") : "";
+        node.innerHTML = images && images.length ? '<p class="saved-image-label">Saved photos · remove with care</p>' + images.map(image => '<div class="saved-image"><img src="' + escapeHtml(image.url) + '" alt="Saved listing photograph"/>' + (image.reviewStatus === "pending" ? badge("In review", "pending") : image.reviewStatus === "rejected" ? badge("Not approved", "rejected") : "") + '<button type="button" class="table-action ' + (image.reviewStatus !== "live" ? "hidden " : "") + (image.isPrimary ? "is-primary" : "") + '" data-image-primary="' + kind + ':' + escapeHtml((kind === "property" ? state.editingProperty.id : state.editingRoom.id)) + ':' + escapeHtml(image.id) + '">' + (image.isPrimary ? "Cover image" : "Make cover") + '</button><button type="button" class="table-action image-remove" data-image-delete="' + kind + ':' + escapeHtml((kind === "property" ? state.editingProperty.id : state.editingRoom.id)) + ':' + escapeHtml(image.id) + '">Remove</button></div>').join("") : "";
     }
 
     async function uploadQueuedImages(kind, parentId) {
@@ -363,7 +420,12 @@
     async function saveProperty(event) {
         event.preventDefault();
         const form = event.currentTarget;
-        const submit = event.submitter && event.submitter.value === "submit";
+        const submit = Boolean(event.submitter && event.submitter.value === "submit");
+        await withFormLock(form, () => persistProperty(form, submit));
+    }
+
+    async function persistProperty(form, submit) {
+        let saved = false;
         try {
             const id = form.elements.id.value;
             const result = id
@@ -372,16 +434,22 @@
             const property = result.property;
             form.elements.id.value = property.id;
             state.editingProperty = property;
+            saved = true;
             await uploadQueuedImages("property", property.id);
             const refreshed = await api("/api/owner/properties/" + encodeURIComponent(property.id));
             state.editingProperty = refreshed.property;
             renderSavedImages("property", refreshed.property.images);
-            $("#propertyStatusBadge").textContent = titleCase(refreshed.property.listingStatus);
-            $("#propertyStatusBadge").className = "status-badge status-" + refreshed.property.listingStatus;
+            renderPropertyFormState(refreshed.property);
             state.properties = (await api("/api/owner/properties?limit=100")).data;
             populatePropertySelectors();
-            showAlert(submit ? "Property submitted for administrator approval." : "Property draft saved. Add rooms and submit it when ready.", "success");
-        } catch (error) { showAlert(error.message, "error"); }
+            const status = refreshed.property.listingStatus;
+            showAlert(status === "published" ? (refreshed.property.hasPendingChanges
+                ? "Changes sent for review. Travellers keep seeing the approved version until an administrator accepts them." : "Changes saved.")
+                : status === "pending_approval" ? "Property submitted for administrator approval."
+                    : "Property draft saved. Add rooms and submit it when ready.", "success");
+        } catch (error) {
+            showAlert((saved ? "The property details were saved, but the last step failed: " : "") + error.message, "error");
+        }
     }
 
     async function loadProperties() {
@@ -389,13 +457,16 @@
         state.properties = result.data;
         populatePropertySelectors();
         const rows = result.data.map(property => '<tr><td><strong>' + escapeHtml(property.name) + '</strong><small>' + escapeHtml(property.destinationName) + ' · ' + escapeHtml(property.propertyType) + '</small></td>' +
-            '<td><span class="status-badge status-' + escapeHtml(property.listingStatus) + '">' + escapeHtml(titleCase(property.listingStatus)) + '</span>' + (!property.isActive ? ' <span class="status-badge status-draft">Inactive</span>' : "") + '</td>' +
+            '<td><span class="status-badge status-' + escapeHtml(property.listingStatus) + '">' + escapeHtml(titleCase(property.listingStatus)) + '</span>' + (!property.isActive ? ' <span class="status-badge status-draft">Inactive</span>' : "") +
+            (property.listingStatus === "published" && property.hasPendingChanges ? badge("Changes in review", "pending") : "") + '</td>' +
             '<td>' + escapeHtml(property.roomCount) + '</td><td>' + escapeHtml(dateLabel(property.updatedAt)) + '</td><td><div class="inline-actions">' +
+            (property.listingStatus === "suspended" ? '<small>Suspended by an administrator. Contact support to have it reviewed.</small>' :
             '<button class="table-action" data-property-edit="' + escapeHtml(property.id) + '" type="button">Edit</button>' +
             (property.listingStatus === "draft" || property.listingStatus === "rejected" ? '<button class="table-action" data-property-submit="' + escapeHtml(property.id) + '" type="button">Submit</button>' : "") +
             '<button class="table-action" data-property-toggle="' + escapeHtml(property.id) + '" data-active="' + String(property.isActive) + '" type="button">' + (property.isActive ? "Pause" : "Activate") + '</button>' +
-            '<button class="table-action danger" data-property-archive="' + escapeHtml(property.id) + '" type="button">Archive</button></div>' +
-            (property.approvalNote ? '<small class="approval-note">' + escapeHtml(property.approvalNote) + '</small>' : "") + '</td></tr>').join("");
+            '<button class="table-action danger" data-property-archive="' + escapeHtml(property.id) + '" type="button">Archive</button>') + '</div>' +
+            (property.approvalNote ? '<small class="approval-note">' + escapeHtml(property.approvalNote) + '</small>' : "") +
+            (property.changesNote ? '<small class="approval-note">Changes not approved: ' + escapeHtml(property.changesNote) + '</small>' : "") + '</td></tr>').join("");
         $("#propertyList").innerHTML = rows ? '<div class="table-wrap"><table><thead><tr><th>Property</th><th>Status</th><th>Rooms</th><th>Updated</th><th>Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty-state">No properties yet. Add a property to get started.</div>';
     }
 
@@ -407,12 +478,27 @@
         const propertyOptions = '<option value="">Select a property</option>' + available.map(item => '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + ' · ' + escapeHtml(item.destinationName) + '</option>').join("");
         $("#roomPropertySelect").innerHTML = propertyOptions;
         $("#roomPropertySelect").value = available.some(item => item.id === currentRoom) ? currentRoom : "";
-        $("#newRoomBtn").disabled = !$("#roomPropertySelect").value;
+        updateNewRoomButton();
+    }
+
+    function propertyIsSuspended(id) {
+        const property = state.properties.find(item => item.id === id);
+        return Boolean(property && property.listingStatus === "suspended");
+    }
+
+    function updateNewRoomButton() {
+        const id = $("#roomPropertySelect").value;
+        $("#newRoomBtn").disabled = !id || propertyIsSuspended(id);
     }
 
     async function submitRoom(event) {
         event.preventDefault();
         const form = event.currentTarget;
+        await withFormLock(form, () => persistRoom(form));
+    }
+
+    async function persistRoom(form) {
+        let saved = false;
         const data = new FormData(form);
         const payload = {
             propertyId: data.get("propertyId"), name: data.get("name"), description: data.get("description"), roomType: data.get("roomType"),
@@ -425,12 +511,15 @@
             const room = result.room;
             form.elements.id.value = room.id;
             state.editingRoom = room;
+            saved = true;
             await uploadQueuedImages("room", room.id);
             state.selectedProperty = payload.propertyId;
             $("#roomForm").classList.add("hidden");
             await loadRooms();
-            showToast("Room saved.");
-        } catch (error) { showAlert(error.message, "error"); }
+            const current = state.rooms.find(item => item.id === room.id) || room;
+            const inReview = current.reviewStatus === "pending" || current.changesStatus === "pending" || current.images.some(image => image.reviewStatus === "pending");
+            showToast(inReview ? "Room saved and sent for review. Travellers see it once an administrator approves." : "Room saved.");
+        } catch (error) { showAlert((saved ? "The room was saved, but the last step failed: " : "") + error.message, "error"); }
     }
 
     function clearRoomForm() {
@@ -449,9 +538,10 @@
     async function editRoom(id) {
         try {
             const result = await api("/api/owner/rooms?propertyId=" + encodeURIComponent($("#roomPropertySelect").value));
-            const room = result.data.find(item => item.id === id);
-            if (!room) throw new Error("Room was not found.");
-            state.editingRoom = room;
+            const savedRoom = result.data.find(item => item.id === id);
+            if (!savedRoom) throw new Error("Room was not found.");
+            const room = { ...savedRoom, ...(savedRoom.pendingChanges || {}) };
+            state.editingRoom = savedRoom;
             const form = $("#roomForm");
             form.reset();
             for (const [key, value] of Object.entries({ id: room.id, propertyId: room.propertyId, name: room.name, description: room.description,
@@ -469,7 +559,7 @@
     async function loadRooms() {
         try {
             const propertyId = $("#roomPropertySelect").value;
-            $("#newRoomBtn").disabled = !propertyId;
+            updateNewRoomButton();
             if (!propertyId) {
                 state.rooms = [];
                 $("#roomList").innerHTML = '<div class="empty-state">Choose one of your properties to manage its room types and physical units.</div>';
@@ -480,9 +570,19 @@
             const result = await api("/api/owner/rooms?propertyId=" + encodeURIComponent(propertyId));
             state.rooms = result.data;
             const rooms = result.data.filter(room => !room.deleted);
-            $("#roomList").innerHTML = rooms.length ? rooms.map(room => '<article class="room-row"><div><h3>' + escapeHtml(room.name) + ' <span class="status-badge ' + (room.enabled ? "status-published" : "status-draft") + '">' + (room.enabled ? "Enabled" : "Disabled") + '</span></h3><p>' + escapeHtml(room.description || room.roomType) + '</p><div class="room-facts"><span>' + escapeHtml(room.roomType) + '</span><span>' + escapeHtml(room.unitCount) + ' physical units</span><span>' + escapeHtml(room.maxAdults) + ' adults · ' + escapeHtml(room.maxChildren) + ' children</span><span>' + escapeHtml(money(room.nightlyPriceNpr)) + ' / night</span></div></div><div class="inline-actions"><button class="table-action" data-room-edit="' + escapeHtml(room.id) + '" type="button">Edit</button><button class="table-action danger" data-room-archive="' + escapeHtml(room.id) + '" type="button">Disable / archive</button></div></article>').join("") : '<div class="empty-state">No room types yet. Add a room to start setting inventory and prices.</div>';
+            $("#roomList").innerHTML = rooms.length ? rooms.map(room => '<article class="room-row"><div><h3>' + escapeHtml(room.name) + ' <span class="status-badge ' + (room.enabled ? "status-published" : "status-draft") + '">' + (room.enabled ? "Enabled" : "Disabled") + '</span>' + roomReviewBadge(room) + '</h3><p>' + escapeHtml(room.description || room.roomType) + '</p><div class="room-facts"><span>' + escapeHtml(room.roomType) + '</span><span>' + escapeHtml(room.unitCount) + ' physical units</span><span>' + escapeHtml(room.maxAdults) + ' adults · ' + escapeHtml(room.maxChildren) + ' children</span><span>' + escapeHtml(money(room.nightlyPriceNpr)) + ' / night</span>' +
+                (room.pendingChanges && room.pendingChanges.nightlyPriceNpr != null ? '<span>Proposed: ' + escapeHtml(money(room.pendingChanges.nightlyPriceNpr)) + ' / night</span>' : "") + '</div></div><div class="inline-actions">' +
+                (propertyIsSuspended(propertyId) ? '<small>Locked while the property is suspended</small>' : '<button class="table-action" data-room-edit="' + escapeHtml(room.id) + '" type="button">Edit</button><button class="table-action danger" data-room-archive="' + escapeHtml(room.id) + '" type="button">Archive</button>') + '</div></article>').join("") : '<div class="empty-state">No room types yet. Add a room to start setting inventory and prices.</div>';
             populatePropertySelectors();
         } catch (error) { handleWorkspaceError(error); }
+    }
+
+    function roomReviewBadge(room) {
+        if (room.reviewStatus === "pending") return badge("New · in review", "pending");
+        if (room.reviewStatus === "rejected") return badge("Not approved", "rejected");
+        if (room.changesStatus === "pending") return badge("Changes in review", "pending");
+        if (room.changesStatus === "rejected") return badge("Changes not approved", "rejected");
+        return room.images.some(image => image.reviewStatus === "pending") ? badge("Photos in review", "pending") : "";
     }
 
     async function loadBookings(page) {
@@ -509,23 +609,29 @@
         return '<option value="">All rooms</option>' + rooms.map(room => '<option value="' + escapeHtml(room.roomId || room.id) + '"' + ((room.roomId || room.id) === selected ? " selected" : "") + '>' + escapeHtml(room.roomName || room.name) + ' · ' + escapeHtml(room.propertyName || "") + '</option>').join("");
     }
 
+    // Resolves to true only when the calendar on screen shows fresh data.
     async function loadAvailability() {
+        const sequence = ++state.requestSequence;
         try {
             const [propertyResult, roomResult] = await Promise.all([
                 api("/api/owner/properties?limit=100"), api("/api/owner/rooms")
             ]);
+            if (sequence !== state.requestSequence) return false;
             state.properties = propertyResult.data;
             state.rooms = roomResult.data;
             const rooms = state.rooms.filter(room => !room.deleted);
             const selectedRoom = $("#calendarRoomSelect").value;
             const options = roomOptions(rooms.map(room => ({ ...room, propertyName: (state.properties.find(property => property.id === room.propertyId) || {}).name || "" })), selectedRoom);
             $("#calendarRoomSelect").innerHTML = options;
+            const blockRoom = $("#blockRoomSelect").value;
             $("#blockRoomSelect").innerHTML = '<option value="">Select room</option>' + rooms.map(room => '<option value="' + escapeHtml(room.id) + '">' + escapeHtml(room.name) + ' · ' + escapeHtml((state.properties.find(property => property.id === room.propertyId) || {}).name || "") + '</option>').join("");
-            if (rooms.length && !$("#blockRoomSelect").value) $("#blockRoomSelect").value = rooms[0].id;
+            if (rooms.length) $("#blockRoomSelect").value = rooms.some(room => room.id === blockRoom) ? blockRoom : rooms[0].id;
             const result = await api("/api/owner/availability?month=" + encodeURIComponent(state.availabilityMonth) + "&roomId=" + encodeURIComponent($("#calendarRoomSelect").value));
+            if (sequence !== state.requestSequence) return false;
             state.availability = result.rooms;
             renderCalendar(result.month, result.rooms);
-        } catch (error) { handleWorkspaceError(error); }
+            return true;
+        } catch (error) { handleWorkspaceError(error); return false; }
     }
 
     function renderCalendar(month, rooms) {
@@ -573,13 +679,13 @@
             renderStats($("#earningsStats"), [
                 { label: "Bookings", value: result.totals.bookingCount },
                 { label: "Estimated booking value", value: money(result.totals.estimatedValueNpr), foot: "Confirmed/completed stays" },
-                { label: "Simulated recorded", value: money(result.totals.simulatedRecordedNpr), foot: "Not real payment" },
-                { label: "Actual received", value: money(0), foot: "No payment gateway" }
+                { label: "Marked as paid", value: money(result.totals.simulatedRecordedNpr), foot: "Paid at the property" },
+                { label: "Actual received", value: money(0), foot: "Payments go to the project owner" }
             ]);
             const maximum = Math.max(1, ...result.monthly.map(item => item.estimatedValueNpr));
             $("#monthlyEarnings").innerHTML = result.monthly.length ? result.monthly.map(item => '<div class="chart-column" title="' + escapeHtml(money(item.estimatedValueNpr)) + '"><i style="height:' + Math.max(3, item.estimatedValueNpr / maximum * 100) + '%"></i><strong>' + escapeHtml(money(item.estimatedValueNpr)) + '</strong><span>' + escapeHtml(item.month) + '</span></div>').join("") : '<div class="empty-state">No confirmed or completed bookings to chart yet.</div>';
             $("#earningsByProperty").innerHTML = result.byProperty.length ? result.byProperty.map(item => '<div class="performance-row"><strong>' + escapeHtml(item.name) + '</strong><span>' + escapeHtml(item.bookings) + ' bookings · ' + escapeHtml(money(item.estimatedValueNpr)) + '</span><div class="performance-meter"><i style="width:' + Math.max(2, item.estimatedValueNpr / maximum * 100) + '%"></i></div></div>').join("") : '<div class="empty-state">Add a property to see earnings by listing.</div>';
-            $("#transactionsList").innerHTML = result.transactions.length ? '<table><thead><tr><th>Reference</th><th>Property</th><th>Estimated value</th><th>Payment status</th><th>Booking status</th><th>Booked</th></tr></thead><tbody>' + result.transactions.map(item => '<tr><td><strong>' + escapeHtml(item.reference) + '</strong></td><td>' + escapeHtml(item.propertyName) + '</td><td>' + escapeHtml(money(item.amountNpr)) + '</td><td><span class="status-badge status-' + escapeHtml(item.paymentStatus) + '">' + escapeHtml(titleCase(item.paymentStatus)) + '</span></td><td>' + escapeHtml(titleCase(item.bookingStatus)) + '</td><td>' + escapeHtml(dateLabel(item.createdAt)) + '</td></tr>').join("") + '</tbody></table>' : '<div class="empty-state">No booking records yet.</div>';
+            $("#transactionsList").innerHTML = result.transactions.length ? '<table><thead><tr><th>Reference</th><th>Property</th><th>Estimated value</th><th>Payment status</th><th>Booking status</th><th>Booked</th></tr></thead><tbody>' + result.transactions.map(item => '<tr><td><strong>' + escapeHtml(item.reference) + '</strong></td><td>' + escapeHtml(item.propertyName) + '</td><td>' + escapeHtml(money(item.amountNpr)) + '</td><td><span class="status-badge status-' + escapeHtml(item.paymentStatus) + '">' + escapeHtml(paymentLabel(item.paymentStatus)) + '</span></td><td>' + escapeHtml(titleCase(item.bookingStatus)) + '</td><td>' + escapeHtml(dateLabel(item.createdAt)) + '</td></tr>').join("") + '</tbody></table>' : '<div class="empty-state">No booking records yet.</div>';
         } catch (error) { handleWorkspaceError(error); }
     }
 
@@ -601,11 +707,14 @@
                 { label: "Travellers", value: result.stats.travellers },
                 { label: "Property owners", value: result.stats.owners },
                 { label: "Total properties", value: result.stats.totalProperties },
-                { label: "Pending approvals", value: result.stats.pendingProperties, foot: "Listings awaiting review" },
+                { label: "Pending approvals", value: result.stats.pendingProperties, foot: "New listings awaiting review" },
+                { label: "Pending changes", value: result.stats.pendingChanges, foot: "Edits to approved listings" },
                 { label: "Approved properties", value: result.stats.approvedProperties },
                 { label: "Rejected properties", value: result.stats.rejectedProperties },
+                { label: "Suspended properties", value: result.stats.suspendedProperties },
                 { label: "Total bookings", value: result.stats.totalBookings },
                 { label: "Pending bookings", value: result.stats.pendingBookings },
+                { label: "Payments to check", value: result.stats.paymentsToCheck, foot: "Open Booking management" },
                 { label: "Owner verification queue", value: result.stats.pendingOwners }
             ]);
             $("#adminActivity").innerHTML = result.recentActivity.length ? '<div class="admin-activity-list">' + result.recentActivity.map(item =>
@@ -622,24 +731,37 @@
             if (status) params.set("status", status);
             if (search) params.set("search", search);
             const result = await api("/api/admin/owners?" + params.toString());
-            const rows = result.data.map(item => '<tr><td><strong>' + escapeHtml(item.fullName) + '</strong><small>' + escapeHtml(item.email) + ' · ' + escapeHtml(item.phone) + '</small></td><td>' + escapeHtml(item.businessName) + '</td><td>' + escapeHtml(item.propertyCount) + '</td><td>' + escapeHtml(dateLabel(item.createdAt)) + '</td><td><span class="status-badge status-' + escapeHtml(item.verificationStatus) + '">' + escapeHtml(titleCase(item.verificationStatus)) + '</span>' + (item.verificationNote ? '<small>' + escapeHtml(item.verificationNote) + '</small>' : '') + '</td><td><div class="inline-actions"><button class="table-action" data-owner-verification="verified" data-owner="' + escapeHtml(item.id) + '" type="button">Verify</button><button class="table-action danger" data-owner-verification="rejected" data-owner="' + escapeHtml(item.id) + '" type="button">Reject</button></div></td></tr>').join("");
+            const rows = result.data.map(item => '<tr><td><strong>' + escapeHtml(item.fullName) + '</strong><small>' + escapeHtml(item.email) + ' · ' + escapeHtml(item.phone) + '</small></td><td>' + escapeHtml(item.businessName) + '</td><td>' + escapeHtml(item.propertyCount) + '</td><td>' + escapeHtml(dateLabel(item.createdAt)) + '</td><td><span class="status-badge status-' + escapeHtml(item.verificationStatus) + '">' + escapeHtml(titleCase(item.verificationStatus)) + '</span>' + (item.accountStatus === "suspended" ? badge("Account suspended", "suspended") : "") + (item.verificationNote ? '<small>' + escapeHtml(item.verificationNote) + '</small>' : '') + '</td><td><div class="inline-actions"><button class="table-action" data-owner-verification="verified" data-owner="' + escapeHtml(item.id) + '" type="button">Verify</button><button class="table-action danger" data-owner-verification="rejected" data-owner="' + escapeHtml(item.id) + '" type="button">Reject</button>' + accountStatusButton(item) + '</div></td></tr>').join("");
             $("#adminOwnerList").innerHTML = rows ? '<div class="table-wrap"><table><thead><tr><th>Owner</th><th>Business</th><th>Properties</th><th>Registered</th><th>Status</th><th>Actions</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty-state">No owners are waiting for verification.</div>';
         } catch (error) { handleWorkspaceError(error); }
     }
 
+    function accountStatusButton(item) {
+        const active = item.accountStatus === "active";
+        return '<button class="table-action ' + (active ? "danger" : "") + '" data-user-status="' + (active ? "suspended" : "active") + '" data-user="' + escapeHtml(item.id) + '" type="button">' + (active ? "Suspend account" : "Lift suspension") + '</button>';
+    }
+
+    function moderationButtons(item, decisions) {
+        return decisions.map(decision => '<button class="table-action ' + (MODERATION_ACTIONS[decision].reason && decision !== "reinstate" ? "danger" : "") + '" data-property-decision="' + decision + '" data-property="' + escapeHtml(item.id) + '" data-updated-at="' + escapeHtml(item.updatedAt) + '" type="button">' + MODERATION_ACTIONS[decision].label + '</button>').join("");
+    }
+
+    function availableDecisions(item) {
+        if (item.listingStatus === "pending_approval") return ["approve", "reject"];
+        if (item.listingStatus === "published") return item.hasPendingChanges ? ["approve_changes", "reject_changes", "suspend"] : ["suspend"];
+        return item.listingStatus === "suspended" ? ["reinstate", "reject"] : [];
+    }
+
     function adminPropertyCard(item) {
-        const actions = item.listingStatus === "pending_approval"
-            ? '<button class="table-action" data-property-decision="approve" data-property="' + escapeHtml(item.id) + '" type="button">Approve</button><button class="table-action danger" data-property-decision="reject" data-property="' + escapeHtml(item.id) + '" type="button">Reject</button>'
-            : item.listingStatus === "published"
-                ? '<button class="table-action danger" data-property-decision="suspend" data-property="' + escapeHtml(item.id) + '" type="button">Suspend</button>' : "";
+        // Edits are approved from the detail view, where the current and proposed versions are compared.
+        const actions = moderationButtons(item, availableDecisions(item).filter(decision => !decision.endsWith("_changes")));
         const note = item.rejectionReason || item.approvalNote || "";
         return '<article class="admin-property-card">' + (item.coverImage ? '<img src="' + escapeHtml(item.coverImage) + '" alt="Property cover"/>' : '<div class="admin-photo-placeholder" aria-hidden="true">⌂</div>') +
-            '<div><h3>' + escapeHtml(item.name) + ' <span class="status-badge status-' + escapeHtml(item.listingStatus) + '">' + escapeHtml(titleCase(item.listingStatus)) + '</span></h3>' +
+            '<div><h3>' + escapeHtml(item.name) + ' <span class="status-badge status-' + escapeHtml(item.listingStatus) + '">' + escapeHtml(titleCase(item.listingStatus)) + '</span>' + (item.hasPendingChanges ? badge("Changes to review", "pending") : "") + '</h3>' +
             '<p>' + escapeHtml(item.propertyType) + ' · ' + escapeHtml(item.destinationName) + ' · ' + escapeHtml(item.municipality) + '</p>' +
             '<p>Owner: ' + escapeHtml(item.ownerName) + ' · ' + escapeHtml(item.ownerEmail) + ' · account ' + escapeHtml(titleCase(item.ownerVerificationStatus)) + '</p>' +
             '<p>' + escapeHtml(item.enabledRoomCount) + ' enabled room types · submitted ' + escapeHtml(dateLabel(item.createdAt)) + '</p>' +
             (note ? '<small>' + escapeHtml(note) + '</small>' : '') + '</div><div class="inline-actions">' +
-            '<button class="table-action" data-admin-property-detail="' + escapeHtml(item.id) + '" type="button">Inspect</button>' + actions + '</div></article>';
+            '<button class="table-action" data-admin-property-detail="' + escapeHtml(item.id) + '" type="button">' + (item.hasPendingChanges ? "Review changes" : "Inspect") + '</button>' + actions + '</div></article>';
     }
 
     async function loadAdminProperties(statusOverride, targetId) {
@@ -670,6 +792,59 @@
         } catch (error) { handleWorkspaceError(error); }
     }
 
+    function rupees(value) {
+        return "₹" + Number(value).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+    }
+
+    function adminPaymentCell(item) {
+        const label = '<strong>' + escapeHtml(paymentLabel(item.paymentStatus)) + '</strong>';
+        if (item.amountInr == null) return label;
+        const data = ' data-booking="' + escapeHtml(item.reference) + '" data-payer-reference="' + escapeHtml(item.payerReference) + '" data-amount="' + escapeHtml(item.amountInr) + '" type="button">';
+        const emailText = { sent: "Email sent", failed: "Email not sent: " + item.emailError, not_configured: "Email not sent: " + item.emailError }[item.emailStatus];
+        return label + '<small>' + escapeHtml(item.paymentStatus === "qr_received" ? rupees(item.receivedInr) + " of " + rupees(item.amountInr) : rupees(item.amountInr) + " to pay") + '</small>' +
+            (item.payerReference ? '<small>Reference ' + escapeHtml(item.payerReference) + '</small>' : "") + (emailText ? '<small>' + escapeHtml(emailText) + '</small>' : "") +
+            (item.paymentStatus === "qr_submitted" && item.status === "pending" ? '<div class="inline-actions"><button class="table-action" data-payment-action="received"' + data + 'Received</button><button class="table-action danger" data-payment-action="not_received"' + data + 'Not found</button></div>' : "") +
+            (item.paymentStatus === "qr_received" && item.emailStatus !== "sent" ? '<div class="inline-actions"><button class="table-action" data-payment-action="email"' + data + 'Send email again</button></div>' : "");
+    }
+
+    async function reviewPayment(button) {
+        const { booking, payerReference, amount, paymentAction } = button.dataset;
+        const path = "/api/admin/bookings/" + encodeURIComponent(booking) + "/payment";
+        let result;
+        if (paymentAction === "email") result = await api(path + "/email", { method: "POST", body: {} });
+        else {
+            const received = paymentAction === "received";
+            const answer = await confirmAction(received ? {
+                kicker: "CHECK YOUR PAYMENT APP", title: "Did this payment arrive?", amount, confirmLabel: "Payment received",
+                description: "Look for reference " + payerReference + " in your payment app. This confirms the booking, notifies the customer and emails them."
+            } : {
+                kicker: "CHECK YOUR PAYMENT APP", title: "Payment not found?", confirmLabel: "Tell the customer", reason: true, reasonPlaceholder: "For example: no payment with this reference.",
+                description: "The customer is asked to check reference " + payerReference + " and send it again."
+            });
+            if (!answer.confirmed) return;
+            result = await api(path, { method: "POST", body: { decision: paymentAction, payerReference, receivedInr: answer.amount, note: answer.reason } });
+        }
+        showToast(!result.email ? "The customer was told the payment was not found." :
+            result.email.status === "sent" ? "Payment received. Email sent to " + result.email.to + "." : "Payment saved and the customer was notified on the site. " + result.email.error, Boolean(result.email && result.email.status !== "sent"));
+        await Promise.all([loadAdminBookings(state.adminBookingPage), refreshPaymentCount()]);
+    }
+
+    // Keeps the badge current, and the list too while nobody is using a dialog.
+    let paymentCountTimer = 0;
+    let lastPaymentCount = 0;
+    async function refreshPaymentCount() {
+        window.clearTimeout(paymentCountTimer);
+        if (!state.isAdmin || !state.user) return;
+        try {
+            const { count } = await api("/api/admin/payments-to-check");
+            $("#paymentCount").textContent = count;
+            $("#paymentCount").classList.toggle("hidden", !count);
+            if (count > lastPaymentCount && !$("#actionDialog").open && !$('[data-screen-panel="admin-bookings"]').hidden) loadAdminBookings(state.adminBookingPage);
+            lastPaymentCount = count;
+        } catch {}
+        paymentCountTimer = window.setTimeout(refreshPaymentCount, 10000);
+    }
+
     async function loadAdminBookings(page) {
         try {
             state.adminBookingPage = page || 1;
@@ -680,8 +855,8 @@
             if (status) params.set("status", status);
             const result = await api("/api/admin/bookings?" + params.toString());
             state.adminBookingTotal = result.total;
-            const rows = result.data.map(item => '<tr><td><strong>' + escapeHtml(item.reference) + '</strong><small>' + escapeHtml(dateLabel(item.createdAt)) + '</small></td><td>' + escapeHtml(item.guestName) + '<small>' + escapeHtml(item.guestEmail) + ' · ' + escapeHtml(item.guestPhone) + '</small></td><td>' + escapeHtml(item.propertyName) + '<small>' + escapeHtml(item.roomName) + '</small></td><td>' + escapeHtml(dateLabel(item.checkinDate)) + ' – ' + escapeHtml(dateLabel(item.checkoutDate)) + '</td><td>' + escapeHtml(money(item.totalPriceNpr)) + '</td><td><span class="status-badge status-' + escapeHtml(item.status) + '">' + escapeHtml(titleCase(item.status)) + '</span></td></tr>').join("");
-            $("#adminBookingList").innerHTML = rows ? '<div class="table-wrap"><table><thead><tr><th>Reference</th><th>Guest</th><th>Property / room</th><th>Stay</th><th>Estimated value</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty-state">No bookings match these filters.</div>';
+            const rows = result.data.map(item => '<tr><td><strong>' + escapeHtml(item.reference) + '</strong><small>' + escapeHtml(dateLabel(item.createdAt)) + '</small></td><td>' + escapeHtml(item.guestName) + '<small>' + escapeHtml(item.guestEmail) + ' · ' + escapeHtml(item.guestPhone) + '</small></td><td>' + escapeHtml(item.propertyName) + '<small>' + escapeHtml(item.roomName) + '</small></td><td>' + escapeHtml(dateLabel(item.checkinDate)) + ' – ' + escapeHtml(dateLabel(item.checkoutDate)) + '</td><td>' + escapeHtml(money(item.totalPriceNpr)) + '</td><td>' + adminPaymentCell(item) + '</td><td><span class="status-badge status-' + escapeHtml(item.status) + '">' + escapeHtml(titleCase(item.status)) + '</span></td></tr>').join("");
+            $("#adminBookingList").innerHTML = rows ? '<div class="table-wrap"><table><thead><tr><th>Reference</th><th>Guest</th><th>Property / room</th><th>Stay</th><th>Total</th><th>Payment</th><th>Status</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty-state">No bookings match these filters.</div>';
             const pages = Math.ceil(result.total / result.limit);
             $("#adminBookingPagination").innerHTML = pages > 1 ? Array.from({ length: pages }, (_, index) => '<button class="table-action' + (index + 1 === state.adminBookingPage ? ' active' : '') + '" data-admin-booking-page="' + (index + 1) + '" type="button">' + (index + 1) + '</button>').join("") : "";
         } catch (error) { handleWorkspaceError(error); }
@@ -693,7 +868,7 @@
             renderStats($("#adminReportStats"), [
                 { label: "Booking records", value: result.totals.bookings },
                 { label: "Estimated booking value", value: money(result.totals.estimatedBookingValueNpr) },
-                { label: "Simulated recorded", value: money(result.totals.simulatedRecordedNpr) }
+                { label: "Received by QR", value: rupees(result.totals.receivedInr), foot: "Payments you marked as received" }
             ]);
             $("#adminPropertyReport").innerHTML = result.propertyStatus.map(item => '<div class="admin-report-row"><span>' + escapeHtml(titleCase(item.status)) + '</span><strong>' + escapeHtml(item.count) + '</strong></div>').join("") || '<div class="empty-state">No property records.</div>';
             $("#adminBookingReport").innerHTML = result.bookingStatus.map(item => '<div class="admin-report-row"><span>' + escapeHtml(titleCase(item.status)) + '</span><strong>' + escapeHtml(item.count) + '</strong></div>').join("") || '<div class="empty-state">No booking records.</div>';
@@ -714,19 +889,48 @@
         } catch (error) { handleWorkspaceError(error); }
     }
 
+    function reviewValue(key, value) {
+        if (key === "destinationId") return (state.destinations.find(item => item.id === value) || {}).name || value;
+        if (key === "nightlyPriceNpr") return money(value);
+        if (Array.isArray(value)) return value.join(", ") || "None";
+        return value == null || value === "" ? "—" : value;
+    }
+
+    function changeRows(current) {
+        return Object.entries(current.pendingChanges || {}).map(([key, value]) => '<tr><th scope="row">' + escapeHtml(REVIEW_FIELD_LABELS[key] || key) + '</th><td>' +
+            escapeHtml(reviewValue(key, current[key])) + '</td><td>' + escapeHtml(reviewValue(key, value)) + '</td></tr>').join("");
+    }
+
+    function renderProposedChanges(property) {
+        const table = (title, rows) => rows ? '<h4>' + escapeHtml(title) + '</h4><div class="table-wrap"><table><thead><tr><th>Field</th><th>Approved now</th><th>Proposed</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : "";
+        const rooms = property.rooms || [];
+        const newRooms = rooms.filter(room => room.reviewStatus === "pending");
+        const photos = [...property.images, ...rooms.flatMap(room => room.images)].filter(image => image.reviewStatus === "pending");
+        const content = (property.changesStatus === "pending" ? table("Property details", changeRows(property)) : "") +
+            rooms.filter(room => room.changesStatus === "pending").map(room => table("Room: " + room.name, changeRows(room))).join("") +
+            (newRooms.length ? '<h4>New rooms</h4>' + newRooms.map(room => '<p>' + escapeHtml(room.name + " · " + room.roomType + " · " + room.maxAdults + " adults, " + room.maxChildren + " children · " + room.unitCount + " units · " + money(room.nightlyPriceNpr)) + '</p>' + (room.description ? '<p>' + escapeHtml(room.description) + '</p>' : "")).join("") : "") +
+            (photos.length ? '<h4>New photos</h4><div class="admin-detail-gallery">' + photos.map(image => '<img src="' + escapeHtml(image.url) + '" alt="Photo waiting for review"/>').join("") + '</div>' : "");
+        return content ? '<section class="admin-detail-section admin-proposed"><h3>Proposed changes</h3>' + content + '</section>' : "";
+    }
+
     async function openAdminPropertyDetail(id) {
         try {
+            if (!state.destinations.length) state.destinations = (await api("/api/public/destinations")).data;
             const result = await api("/api/admin/properties/" + encodeURIComponent(id));
             const property = result.property;
-            const rooms = (property.rooms || []).map(room => '<div class="admin-report-row"><span><strong>' + escapeHtml(room.name) + '</strong> · ' + escapeHtml(room.roomType) + ' · ' + escapeHtml(room.unitCount) + ' units</span><strong>' + escapeHtml(money(room.nightlyPriceNpr)) + '</strong></div>').join("");
-            const images = (property.images || []).map(image => '<img src="' + escapeHtml(image.url) + '" alt="' + escapeHtml(property.name) + '"/>').join("");
+            const history = (property.moderationHistory || []).map(item => '<div class="admin-report-row"><span>' + escapeHtml(item.summary) + '<br/><small>' + escapeHtml(item.actorName) + '</small></span><time>' + escapeHtml(dateLabel(item.createdAt)) + '</time></div>').join("");
+            const rooms = (property.rooms || []).filter(room => !room.deleted).map(room => '<div class="admin-report-row"><span><strong>' + escapeHtml(room.name) + '</strong> · ' + escapeHtml(room.roomType) + ' · ' + escapeHtml(room.unitCount) + ' units' + roomReviewBadge(room) + '</span><strong>' + escapeHtml(money(room.nightlyPriceNpr)) + '</strong></div>').join("");
+            const images = (property.images || []).filter(image => image.reviewStatus === "live").map(image => '<img src="' + escapeHtml(image.url) + '" alt="' + escapeHtml(property.name) + '"/>').join("");
             $("#adminPropertyDetails").innerHTML = '<div class="admin-detail-heading"><div><p class="eyebrow">PROPERTY INSPECTION</p><h2>' + escapeHtml(property.name) + '</h2><p>' + escapeHtml(titleCase(property.listingStatus)) + ' · submitted ' + escapeHtml(dateLabel(property.createdAt)) + '</p></div><span class="status-badge status-' + escapeHtml(property.listingStatus) + '">' + escapeHtml(titleCase(property.listingStatus)) + '</span></div>' +
+                renderProposedChanges(property) +
                 (images ? '<div class="admin-detail-gallery">' + images + '</div>' : '') + '<div class="admin-detail-grid"><section class="admin-detail-section"><h3>Owner</h3><p>' + escapeHtml(property.owner.fullName) + '</p><p>' + escapeHtml(property.owner.email) + ' · ' + escapeHtml(property.owner.phone) + '</p><p>' + escapeHtml(property.owner.businessName || "—") + ' · ' + escapeHtml(titleCase(property.owner.verificationStatus || "pending")) + '</p></section>' +
                 '<section class="admin-detail-section"><h3>Location and contact</h3><p>' + escapeHtml(property.destinationName + ' · ' + property.municipality + ', ' + property.district + ', ' + property.province) + '</p><p>' + escapeHtml(property.streetAddress) + '</p><p>' + escapeHtml(property.contactEmail) + ' · ' + escapeHtml(property.contactPhone) + '</p></section>' +
                 '<section class="admin-detail-section"><h3>Description and amenities</h3><p>' + escapeHtml(property.description) + '</p><p>' + escapeHtml((property.amenities || []).join(" · ") || "No amenities listed") + '</p></section>' +
-                '<section class="admin-detail-section"><h3>Rooms and prices</h3>' + (rooms || '<p>No enabled rooms are listed.</p>') + '</section></div>' +
-                (property.rejectionReason ? '<p class="notice">Rejection reason: ' + escapeHtml(property.rejectionReason) + '</p>' : '') + '<div class="admin-detail-actions">' +
-                (property.listingStatus === "pending_approval" ? '<button class="primary-button" data-property-decision="approve" data-property="' + escapeHtml(property.id) + '" type="button">Approve listing</button><button class="secondary-button" data-property-decision="reject" data-property="' + escapeHtml(property.id) + '" type="button">Reject listing</button>' : '') + '</div>';
+                '<section class="admin-detail-section"><h3>Rooms and prices</h3>' + (rooms || '<p>No enabled rooms are listed.</p>') + '</section>' +
+                '<section class="admin-detail-section"><h3>Moderation history</h3>' + (history || '<p>No moderation decisions recorded.</p>') + '</section></div>' +
+                (property.listingStatus === "suspended" && property.approvalNote ? '<p class="review-notice">Suspension reason: ' + escapeHtml(property.approvalNote) + '</p>' : '') +
+                (property.rejectionReason ? '<p class="review-notice">Rejection reason: ' + escapeHtml(property.rejectionReason) + '</p>' : '') + '<div class="admin-detail-actions">' +
+                moderationButtons(property, availableDecisions(property)) + '</div>';
             $("#adminPropertyDialog").showModal();
         } catch (error) { handleWorkspaceError(error); }
     }
@@ -737,27 +941,30 @@
         $("#actionTitle").textContent = options.title;
         $("#actionDescription").textContent = options.description || "";
         $("#actionConfirm").textContent = options.confirmLabel || "Confirm";
+        $("#actionConfirm").disabled = false;
         const label = $("#actionReasonLabel");
         const reason = $("#actionReason");
         label.classList.toggle("hidden", !options.reason);
         reason.required = Boolean(options.reason);
         reason.value = "";
+        $("#actionAmountLabel").classList.toggle("hidden", !options.amount);
+        $("#actionAmount").required = Boolean(options.amount);
+        $("#actionAmount").disabled = !options.amount;
+        $("#actionAmount").value = options.amount || "";
         reason.placeholder = options.reasonPlaceholder || "";
         dialog.dataset.deferClose = options.deferClose ? "true" : "false";
-        dialog.dataset.deferredSettled = "false";
+        // Without this, pressing Escape would reuse the previous dialog's "confirm" answer.
+        dialog.returnValue = "";
         dialog.showModal();
         return new Promise(resolve => {
-            const settle = answer => {
-                if (dialog.dataset.deferredSettled === "true") return;
-                dialog.dataset.deferredSettled = "true";
-                resolve(answer);
-            };
+            const onDeferredConfirm = event => resolve(event.detail);
             dialog.addEventListener("close", () => {
                 dialog.dataset.deferClose = "false";
-                settle({ confirmed: dialog.returnValue === "confirm", reason: reason.value.trim() });
+                dialog.removeEventListener("deferred-confirm", onDeferredConfirm);
+                resolve({ confirmed: dialog.returnValue === "confirm", reason: reason.value.trim(), amount: $("#actionAmount").value });
             }, { once: true });
             if (options.deferClose) {
-                dialog.addEventListener("deferred-confirm", event => settle(event.detail), { once: true });
+                dialog.addEventListener("deferred-confirm", onDeferredConfirm, { once: true });
             }
         });
     }
@@ -848,6 +1055,7 @@
             await openAdminPropertyDetail(button.dataset.adminPropertyDetail);
             return;
         }
+        if (button.hasAttribute("data-payment-action")) { await reviewPayment(button); return; }
         if (button.hasAttribute("data-admin-booking-page")) {
             await loadAdminBookings(Number(button.dataset.adminBookingPage));
             return;
@@ -861,8 +1069,7 @@
             });
             if (!answer.confirmed) return;
             await api("/api/admin/users/" + encodeURIComponent(button.dataset.user) + "/status", { method: "POST", body: { status: nextStatus } });
-            await loadAdminUsers();
-            await loadAdminOverview();
+            await Promise.all([loadAdminUsers(), loadAdminOwners(), loadAdminOverview()]);
             showToast(nextStatus === "suspended" ? "Account suspended." : "Account reactivated.");
             return;
         }
@@ -908,7 +1115,7 @@
         }
         if (button.hasAttribute("data-room-edit")) { await editRoom(button.dataset.roomEdit); return; }
         if (button.hasAttribute("data-room-archive")) {
-            const answer = await confirmAction({ title: "Disable and archive this room?", description: "The room will stop accepting new reservations. Existing booking history remains intact.", confirmLabel: "Archive room" });
+            const answer = await confirmAction({ title: "Disable and archive this room?", description: "The room will stop accepting new reservations and its history is kept. A room with pending or confirmed bookings cannot be archived until they are completed, cancelled or rejected.", confirmLabel: "Archive room" });
             if (!answer.confirmed) return;
             await api("/api/owner/rooms/" + encodeURIComponent(button.dataset.roomArchive), { method: "DELETE" });
             await loadRooms();
@@ -945,15 +1152,16 @@
         }
         if (button.hasAttribute("data-property-decision")) {
             const decision = button.dataset.propertyDecision;
+            const action = MODERATION_ACTIONS[decision];
             if ($("#adminPropertyDialog").open) $("#adminPropertyDialog").close();
-            const answer = await confirmAction({ title: titleCase(decision) + " this property?", description: decision === "approve" ? "The moderation decision will be recorded independently. Separate publication checks may still keep it hidden from Traveller discovery." : "The owner will see the reason in their property workspace.", confirmLabel: titleCase(decision), reason: decision !== "approve", reasonPlaceholder: "Reason for this moderation decision", deferClose: state.isAdmin });
+            const answer = await confirmAction({ title: action.title, description: action.description, confirmLabel: action.label, reason: Boolean(action.reason), reasonPlaceholder: "Reason for this moderation decision", deferClose: state.isAdmin });
             if (!answer.confirmed) return;
             try {
-                await api("/api/admin/properties/" + encodeURIComponent(button.dataset.property) + "/decision", { method: "POST", body: { decision, note: answer.reason } });
-                await Promise.all([loadAdminProperties(), loadAdminProperties("pending_approval", "adminPendingList"), loadAdminProperties("published", "adminApprovedList"), loadAdminProperties("rejected", "adminRejectedList"), loadAdminOverview()]);
-                showToast("Property " + titleCase(decision).toLowerCase() + " successfully.", false, { persistent: true });
+                await api("/api/admin/properties/" + encodeURIComponent(button.dataset.property) + "/decision", { method: "POST", body: { decision, note: answer.reason, expectedUpdatedAt: button.dataset.updatedAt } });
+                showToast(action.done, false, { persistent: true });
             } finally {
                 closeDeferredActionDialog();
+                await Promise.all([loadAdminProperties(), loadAdminProperties("review_queue", "adminPendingList"), loadAdminProperties("published", "adminApprovedList"), loadAdminProperties("rejected", "adminRejectedList"), loadAdminOverview()]);
             }
             return;
         }
@@ -1090,16 +1298,32 @@
 
     async function submitBlock(event) {
         event.preventDefault();
-        const data = new FormData(event.currentTarget);
+        const form = event.currentTarget;
+        await withFormLock(form, () => persistBlock(form));
+    }
+
+    async function persistBlock(form) {
+        const data = new FormData(form);
+        const roomId = data.get("roomId");
+        const startDate = data.get("startDate");
+        if (data.get("endDate") <= startDate) { showAlert("The end date must be after the start date.", "error"); return; }
         try {
             await api("/api/owner/availability-blocks", { method: "POST", body: {
-                roomId: data.get("roomId"), startDate: data.get("startDate"), endDate: data.get("endDate"),
+                roomId, startDate, endDate: data.get("endDate"),
                 unitsBlocked: Number(data.get("unitsBlocked")), reason: data.get("reason")
             } });
-            event.currentTarget.reset();
-            await loadAvailability();
-            showToast("Availability block added.");
-        } catch (error) { showAlert(error.message, "error"); }
+        } catch (error) {
+            // The form is left untouched so the owner can correct it.
+            showAlert("The dates were not blocked. " + error.message, "error");
+            return;
+        }
+        form.reset();
+        form.elements.roomId.value = roomId;
+        // Show the month and room that were just blocked.
+        state.availabilityMonth = startDate.slice(0, 7);
+        if ($("#calendarRoomSelect").value) $("#calendarRoomSelect").value = roomId;
+        if (await loadAvailability()) showToast("Dates blocked. The calendar is up to date.");
+        else showToast("Dates blocked, but the calendar could not refresh. Reopen this page to see them.");
     }
 
     async function submitReviewReply(event) {
@@ -1141,13 +1365,11 @@
         $("#roomImages").addEventListener("change", event => handleFileChange("room", event.currentTarget));
         $("#roomPropertySelect").addEventListener("change", () => { clearRoomForm(); loadRooms().catch(handleWorkspaceError); });
         $("#calendarRoomSelect").addEventListener("change", () => loadAvailability().catch(handleWorkspaceError));
-        $("#bookingFilterBtn").addEventListener("click", () => loadBookings(1).catch(handleWorkspaceError));
         $("#adminPropertyStatus").addEventListener("change", () => loadAdminProperties().catch(handleWorkspaceError));
         $("#adminPropertyFilterBtn").addEventListener("click", () => loadAdminProperties().catch(handleWorkspaceError));
         $("#adminUserFilterBtn").addEventListener("click", () => loadAdminUsers().catch(handleWorkspaceError));
         $("#adminOwnerFilterBtn").addEventListener("click", () => loadAdminOwners().catch(handleWorkspaceError));
         $("#adminBookingFilterBtn").addEventListener("click", () => loadAdminBookings(1).catch(handleWorkspaceError));
-        $("#adminPropertyClose").addEventListener("click", () => $("#adminPropertyDialog").close());
         $("#actionForm").addEventListener("submit", event => {
             if (event.submitter && event.submitter.value === "confirm") {
                 const reason = $("#actionReason");
@@ -1160,9 +1382,8 @@
                 }
             }
         });
-        const monthInputMin = new Date().toISOString().slice(0, 10);
-        $("#blockForm").elements.startDate.min = monthInputMin;
-        $("#blockForm").elements.endDate.min = monthInputMin;
+        $("#blockForm").elements.startDate.min = today;
+        $("#blockForm").elements.endDate.min = today;
 
         try {
             const result = await api("/api/auth/me");

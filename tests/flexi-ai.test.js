@@ -9,7 +9,9 @@ const { Readable } = require("node:stream");
 const { after, before, test } = require("node:test");
 const { openDatabase } = require("../database");
 const { handleApi } = require("../routes");
-const { _resetRateLimitsForTests, readOpenAiConfiguration } = require("../routes/ai");
+const { _resetRateLimitsForTests, readOpenAiConfiguration, readAiConfiguration, runFlexiAi, normalizeSearchArguments, nepalDateContext } = require("../routes/ai");
+const { searchPublicProperties } = require("../routes/public");
+const { createGeminiClient } = require("../gemini");
 
 let tempDirectory;
 let db;
@@ -268,6 +270,7 @@ test("environment template is safe and browser assets contain no credentials", a
     const gitignore = await fs.readFile(path.join(projectRoot, ".gitignore"), "utf8");
     const browserHtml = await fs.readFile(path.join(projectRoot, "index.html"), "utf8");
     const browserScript = await fs.readFile(path.join(projectRoot, "app.js"), "utf8");
+    assert.match(template, /^GEMINI_API_KEY=your_gemini_api_key_here\s*$/m);
     assert.match(template, /^OPENAI_API_KEY=your_openai_api_key_here\s*$/m);
     assert.match(template, /^OPENAI_MODEL=gpt-4\.1-mini\s*$/m);
     assert.match(gitignore, /^\.env\s*$/m);
@@ -281,17 +284,17 @@ test("Flexi AI handles missing/invalid credentials, incomplete outputs, and gues
     const missingKey = await dispatchAi({ body: { message: "Hello", history: [] }, env: {}, remoteAddress: "127.0.0.45" });
     assert.equal(missingKey.status, 503);
     assert.equal(missingKey.data.code, "AI_NOT_CONFIGURED");
-    assert.match(missingKey.data.error, /add OPENAI_API_KEY to the project's \.env file/i);
+    assert.match(missingKey.data.error, /GEMINI_API_KEY.*add OPENAI_API_KEY to the project's \.env file/i);
     assert.equal(JSON.stringify(missingKey.data).includes("sk-"), false);
 
     const placeholderKey = await dispatchAi({
         body: { message: "Hello", history: [] },
-        env: { OPENAI_API_KEY: "your_openai_api_key_here", OPENAI_MODEL: "gpt-4.1-mini" },
+        env: { GEMINI_API_KEY: "your_gemini_api_key_here", OPENAI_API_KEY: "your_openai_api_key_here", OPENAI_MODEL: "gpt-4.1-mini" },
         remoteAddress: "127.0.0.52"
     });
     assert.equal(placeholderKey.status, 503);
     assert.equal(placeholderKey.data.code, "AI_NOT_CONFIGURED");
-    assert.match(placeholderKey.data.error, /not configured/i);
+    assert.match(placeholderKey.data.error, /needs an API key/i);
 
     const missingModelMock = mockClient([fakeResponse({ outputText: "This must not be called." })]);
     const missingModel = await dispatchAi({
@@ -341,4 +344,106 @@ test("Flexi AI handles missing/invalid credentials, incomplete outputs, and gues
     const limited = await dispatchAi({ body: { message: "Hello", history: [] }, client: rateMock.client, remoteAddress: "127.0.0.48" });
     assert.equal(limited.status, 429);
     assert.equal(limited.data.code, "AI_RATE_LIMITED");
+});
+
+test("Flexi AI receives the current Nepal date and resolves relative dates from it", async () => {
+    // 20:00 UTC on Friday 1 January 2027 is already Saturday 2 January in Kathmandu.
+    const context = nepalDateContext(new Date("2027-01-01T20:00:00Z"));
+    assert.match(context, /Asia\/Kathmandu\): Saturday, 2027-01-02\. Tomorrow is 2027-01-03\./);
+    assert.match(context, /This weekend means check-in to check-out 2027-01-02 to 2027-01-03\. Next weekend means 2027-01-08 to 2027-01-10\./);
+    assert.match(nepalDateContext(new Date("2028-02-28T06:00:00Z")), /Monday, 2028-02-28\. Tomorrow is 2028-02-29\.[\s\S]*2028-03-03 to 2028-03-05\. Next weekend means 2028-03-10/);
+
+    const search = (checkIn, checkOut) => ({ destination: "kathmandu", keywords: null, propertyType: null, minPriceNpr: null, maxPriceNpr: null, amenities: [], guests: null, checkIn, checkOut });
+    const now = new Date("2031-05-09T20:00:00Z");
+    const { client, calls } = mockClient([
+        fakeResponse({ output: [functionCall(search("2031-05-09", "2031-05-10"), "past")] }),
+        fakeResponse({ output: [functionCall(search("2031-05-10", "2031-05-11"), "today")] }),
+        fakeResponse({ outputText: "Available tonight." })
+    ]);
+    const result = await runFlexiAi({ client, db, history: [], message: "Anything tonight?", model: "mock-model", now });
+    for (const call of calls) assert.match(call.instructions, /2031-05-10/);
+    const outputs = calls[2].input.filter(item => item.type === "function_call_output").map(item => JSON.parse(item.output));
+    assert.match(outputs[0].error, /past/);
+    assert.equal(outputs[0].today, "2031-05-10", "a rejected date tells the model what today is");
+    assert.equal(result.searches.length, 1, "dates in the past are never searched");
+    assert.equal(result.searches[0].filters.checkIn, "2031-05-10");
+
+    assert.throws(() => normalizeSearchArguments(search("2031-05-10", null), now), /both/);
+    assert.throws(() => normalizeSearchArguments(search("2031-05-12", "2031-05-10"), now), /after/);
+    assert.throws(() => normalizeSearchArguments(search("2031-02-30", "2031-03-02"), now));
+    assert.throws(() => normalizeSearchArguments(search("2031-06-01", "2031-12-01"), now), /90 nights/);
+});
+
+test("Flexi AI and the homepage search return the same stays for the same dates and guests", async () => {
+    for (const [from, to, guests] of [[1, 3, 2], [1, 3, 4], [1, 3, 5], [4, 6, 2], [3, 5, 1], [6, 8, 2]]) {
+        const checkIn = new Date(Date.now() + from * 86400000).toISOString().slice(0, 10);
+        const checkOut = new Date(Date.now() + to * 86400000).toISOString().slice(0, 10);
+        const page = await dispatchPublic("/api/public/properties?" + new URLSearchParams({ checkIn, checkOut, guestCount: guests }));
+        const ai = searchPublicProperties(db, { checkIn, checkOut, guests });
+        assert.deepEqual(page.data.data.map(item => item.id).sort(), ai.data.map(item => item.id).sort(), JSON.stringify({ from, to, guests }));
+    }
+});
+
+function geminiReply(message, finishReason = "stop") {
+    return new Response(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", ...message }, finish_reason: finishReason }] }));
+}
+
+function geminiCall(id, args, signature) {
+    return { id, type: "function", function: { name: "search_public_properties", arguments: JSON.stringify(args) },
+        ...(signature ? { extra_content: { google: { thought_signature: signature } } } : {}) };
+}
+
+test("Flexi AI searches through Gemini and sends each call back with its signature", async () => {
+    const requests = [];
+    const replies = [
+        geminiReply({ tool_calls: [geminiCall("a", { destination: "Kathmandu" }, "sig-1"), geminiCall("b", { destination: "Pokhara" })] }, "tool_calls"),
+        geminiReply({ tool_calls: [geminiCall("c", { keywords: "Private test address 42" }, "sig-2")] }, "tool_calls"),
+        geminiReply({ content: "**Two places:**\n* Thamel Garden Hotel\n* Pokhara Lake Guesthouse" })
+    ];
+    const client = createGeminiClient({ apiKey: "test-key", fetch: async (url, options) => {
+        requests.push({ url, headers: options.headers, body: JSON.parse(options.body) });
+        return replies.shift();
+    } });
+    const history = [{ role: "assistant", content: "Hey!" }, { role: "user", content: "Hi" }, { role: "assistant", content: "Where to?" }];
+    const result = await runFlexiAi({ client, db, history, message: "Compare Kathmandu and Pokhara", model: "gemini-test", provider: "gemini" });
+
+    assert.equal(result.message, "Two places:\n• Thamel Garden Hotel\n• Pokhara Lake Guesthouse");
+    assert.deepEqual(result.searches.map(search => search.properties.map(property => property.name)),
+        [["Thamel Garden Hotel"], ["Pokhara Lake Guesthouse"], ["Pokhara Lake Guesthouse"]], "addresses are searched too");
+    assert.equal(requests[0].headers.Authorization, "Bearer test-key");
+    assert.deepEqual(requests[0].body.messages.map(message => message.role), ["system", "user", "assistant", "user"]);
+    assert.doesNotMatch(JSON.stringify(requests[0].body.tools), /anyOf|additionalProperties|strict/);
+    const messages = requests[2].body.messages;
+    assert.deepEqual(messages.slice(4).map(message => message.role), ["assistant", "tool", "tool", "assistant", "tool"]);
+    assert.equal(messages[4].tool_calls[0].extra_content.google.thought_signature, "sig-1");
+    assert.equal(messages[4].tool_calls.length, 2);
+    assert.equal(messages[7].tool_calls[0].extra_content.google.thought_signature, "sig-2");
+    assert.equal(messages[5].tool_call_id, "a");
+    assert.doesNotMatch(messages[5].content, /Private test address/, "a host's street address is not sent to the AI provider");
+});
+
+test("Flexi AI prefers a Gemini key and explains Gemini failures", async () => {
+    assert.deepEqual(readAiConfiguration({ GEMINI_API_KEY: " g-key ", OPENAI_API_KEY: "o-key", OPENAI_MODEL: "m" }),
+        { provider: "gemini", apiKey: "g-key", model: "gemini-3.5-flash-lite" });
+    assert.equal(readAiConfiguration({ GEMINI_API_KEY: "", OPENAI_API_KEY: "o-key", OPENAI_MODEL: "m" }).provider, "openai");
+
+    const failures = [
+        [400, { message: "Please pass a valid API key", status: "INVALID_ARGUMENT" }, "AI_AUTH_FAILED", /GEMINI_API_KEY/],
+        [404, { message: "models/x is not found", status: "NOT_FOUND" }, "AI_MODEL_INVALID", /GEMINI_MODEL/],
+        [429, { message: "Quota exceeded", status: "RESOURCE_EXHAUSTED" }, "AI_RATE_LIMITED", /daily limit/],
+        [503, { message: "The model is overloaded", status: "UNAVAILABLE" }, "AI_PROVIDER_UNAVAILABLE", /busy/]
+    ];
+    for (const [status, error, code, text] of failures) {
+        const client = createGeminiClient({ apiKey: "test-key", fetch: async () => new Response(JSON.stringify([{ error }]), { status }) });
+        await assert.rejects(runFlexiAi({ client, db, history: [], message: "Hi", model: "x", provider: "gemini" }),
+            failure => failure.publicCode === code && text.test(failure.message) && !/OpenAI/.test(failure.message));
+    }
+});
+
+test("a long earlier answer does not block the next question", async () => {
+    _resetRateLimitsForTests();
+    const mock = mockClient([fakeResponse({ outputText: "Sure." })]);
+    const result = await dispatchAi({ body: { message: "And Pokhara?", history: [{ role: "assistant", content: "x".repeat(3000) }] }, client: mock.client, remoteAddress: "127.0.0.56" });
+    assert.equal(result.status, 200);
+    assert.equal(mock.calls[0].input[0].content.length, 1200);
 });

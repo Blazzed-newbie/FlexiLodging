@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta name="theme-color" content="#f6f5f1"/>
+    <meta name="description" content="Review a FlexiLodging stay, save the booking and pay."/>
+    <title>Confirm booking · FlexiLodging</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com"/>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet"/>
+    <link rel="stylesheet" href="/payment.css"/>
+    <script src="site-data.js" defer></script>
+    <script src="/payment.js" defer></script>
+</head>
+<body>
+    <header class="checkout-header">
+        <a class="checkout-brand" href="/index.html" aria-label="FlexiLodging home">
+            <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 32 32" focusable="false">
+                    <path d="M5 15.2 16 5l11 10.2v11.1a.7.7 0 0 1-.7.7H5.7a.7.7 0 0 1-.7-.7V15.2Z"/>
+                    <path d="M12.2 27V17h7.6v10m-16-11.2L16 4.8l12.2 11"/>
+                </svg>
+            </span>
+            <span>Flexi<span class="brand-accent">Lodging</span></span>
+        </a>
+        <div class="checkout-trust"><span aria-hidden="true">✓</span> Secure customer checkout</div>
+        <a class="back-link" href="/index.html">Back to stays <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main class="checkout-shell">
+        <div class="checkout-progress" id="checkoutProgress" aria-label="Booking progress">
+            <div class="progress-step is-complete"><span>1</span><span>Stay details</span></div>
+            <span class="progress-line is-complete" aria-hidden="true"></span>
+            <div class="progress-step is-active" aria-current="step"><span>2</span><span>Checkout</span></div>
+            <span class="progress-line" aria-hidden="true"></span>
+            <div class="progress-step"><span>3</span><span>Confirmation</span></div>
+        </div>
+
+        <div class="loading-state" id="checkoutLoading" role="status" aria-live="polite">
+            <span class="spinner" aria-hidden="true"></span>
+            <strong>Checking your stay</strong>
+            <span>We’re confirming current availability and price.</span>
+        </div>
+        <div class="checkout-error hidden" id="checkoutError" role="alert">
+            <span class="error-icon" aria-hidden="true">!</span>
+            <div><strong>We couldn’t prepare checkout.</strong><p id="checkoutErrorText"></p></div>
+            <a href="/index.html">Return to FlexiLodging</a>
+        </div>
+
+        <section class="checkout-view hidden" id="checkoutView" aria-labelledby="checkoutTitle">
+            <div class="checkout-heading">
+                <div>
+                    <p class="eyebrow"><span class="eyebrow-dot"></span> FLEXILODGING CHECKOUT</p>
+                    <h1 id="checkoutTitle">Confirm your stay</h1>
+                    <p class="checkout-lead" data-qr-text="Review the details and save your booking. You scan the QR and pay on the next step." data-project-text="Review the details, then save your booking. FlexiLodging is a college project, so no room is reserved with the hotel.">Review the details, then confirm your booking. You’ll pay your host at the property.</p>
+                </div>
+            </div>
+
+            <div class="checkout-grid">
+                <section class="payment-panel" aria-labelledby="paymentMethodTitle">
+                    <div class="panel-heading">
+                        <div class="panel-icon" aria-hidden="true">↗</div>
+                        <div><p class="panel-kicker">PAYMENT METHOD</p><h2 id="paymentMethodTitle" data-qr-text="Pay by QR (UPI)" data-project-text="No payment taken">Pay at the property</h2></div>
+                    </div>
+                    <div class="payment-option is-selected">
+                        <span class="method-icon cash-icon" aria-hidden="true">रु</span>
+                        <span class="method-copy"><strong data-qr-text="Scan and pay with any UPI app" data-project-text="College project booking">Pay your host directly</strong><small data-qr-text="The QR appears after you save the booking. Your booking is kept in My Trips while the payment is checked." data-project-text="The price is a project price, not the hotel’s own rate. Your booking is saved to My Trips.">No online payment is due now. Confirmed bookings are saved to My Trips.</small></span>
+                        <span class="method-check" aria-hidden="true">✓</span>
+                    </div>
+                    <div class="availability-note" role="note">
+                        <span class="availability-icon" aria-hidden="true">i</span>
+                        <p><strong>No card details are requested.</strong> <span id="paymentNotice">FlexiLodging doesn’t collect or store card information, and no online payment is taken.</span></p>
+                    </div>
+                    <div class="payment-next-step">
+                        <div class="next-step-icon" aria-hidden="true">✓</div>
+                        <p><strong data-qr-text="Your booking is confirmed once the payment is received.">Booking is confirmed after you continue.</strong><br/>Room availability is checked again first.</p>
+                    </div>
+                    <form id="confirmBookingForm">
+                        <button class="primary-button" id="confirmBookingButton" type="submit" disabled>
+                            <span data-qr-text="Save booking and pay">Confirm Booking</span><span aria-hidden="true">→</span>
+                        </button>
+                    </form>
+                    <p class="payment-message" id="paymentMessage" role="status" aria-live="polite"></p>
+                    <a class="back-link hidden" id="changeStayLink" href="/index.html">Change dates, guests or room <span aria-hidden="true">↗</span></a>
+                </section>
+
+                <aside class="booking-card" aria-labelledby="summaryTitle">
+                    <div class="booking-card-heading">
+                        <div><p class="panel-kicker">YOUR STAY</p><h2 id="summaryTitle">Booking summary</h2></div>
+                        <span class="booking-status" id="bookingStatus">Checking</span>
+                    </div>
+                    <div class="property-summary">
+                        <div class="property-photo-wrap">
+                            <img id="propertyImage" alt="" hidden/>
+                            <div class="property-monogram" id="propertyPlaceholder" aria-hidden="true">⌂</div>
+                        </div>
+                        <div class="property-copy"><h3 id="propertyName">Loading stay…</h3><p id="propertyLocation">—</p></div>
+                    </div>
+                    <div class="stay-details"><div class="stay-detail-icon" aria-hidden="true">▦</div><div><strong id="dateRange">—</strong><span id="nightCount">—</span></div></div>
+                    <div class="stay-details"><div class="stay-detail-icon" aria-hidden="true">⌂</div><div><strong id="roomName">—</strong><span id="guestCount">—</span></div></div>
+                    <div class="price-breakdown">
+                        <div><span id="rateLabel">Room rate</span><strong id="subtotal">—</strong></div>
+                        <div><span>Payment method</span><strong data-qr-text="QR (UPI)" data-project-text="No payment taken">Pay at property</strong></div>
+                        <div class="total-row"><span>Total in NPR</span><strong id="bookingTotal">—</strong></div>
+                        <div class="hidden" id="bookingInrRow"><span>You pay in Indian rupees</span><strong id="bookingInr">—</strong></div>
+                        <p data-project-text="Project price, not the hotel’s own rate. To stay there for real, contact the hotel directly.">Taxes or additional property charges, if applicable, are handled by your host.</p>
+                    </div>
+                </aside>
+            </div>
+        </section>
+
+        <section class="confirmation-view hidden" id="confirmationView" aria-labelledby="confirmationTitle">
+            <div class="confirmation-hero">
+                <div class="confirmation-check" id="confirmationCheck" aria-hidden="true">✓</div>
+                <p class="eyebrow" id="confirmationEyebrow" data-project-text="BOOKING SAVED">BOOKING CONFIRMED</p>
+                <h1 id="confirmationTitle" data-project-text="Your project booking is saved.">Your stay is booked.</h1>
+                <p id="confirmationLead" data-project-text="FlexiLodging is a college project. No room is reserved with the hotel and no payment was collected.">We’ve saved your confirmed booking. Pay at the property; no online payment was collected.</p>
+            </div>
+            <section class="qr-panel hidden" id="qrPanel" aria-labelledby="qrTitle">
+                <figure class="qr-code"><img id="qrImage" alt="UPI payment QR code"/><figcaption id="qrPayee"></figcaption></figure>
+                <div class="qr-steps">
+                    <p class="panel-kicker">AMOUNT TO PAY</p>
+                    <h2 id="qrTitle">—</h2>
+                    <p class="qr-rate" id="qrRate"></p>
+                    <ol><li>Scan the QR with a UPI app such as Paytm, PhonePe or Google Pay.</li><li>Type the amount above and pay.</li><li>Enter the UPI reference from your payment receipt below.</li></ol>
+                    <form id="qrForm">
+                        <label for="qrReference">UPI transaction reference</label>
+                        <input id="qrReference" name="reference" autocomplete="off" spellcheck="false" minlength="8" maxlength="40" placeholder="Usually 12 digits" required/>
+                        <button class="primary-button" id="qrSubmit" type="submit"><span>I have paid</span><span aria-hidden="true">→</span></button>
+                    </form>
+                    <p class="payment-message" id="qrMessage" role="status" aria-live="polite"></p>
+                    <p class="qr-notice" id="qrNotice"></p>
+                </div>
+            </section>
+            <article class="confirmation-card">
+                <div class="confirmation-card-heading">
+                    <div><p class="panel-kicker">BOOKING REFERENCE</p><h2 id="confirmationReference">—</h2></div>
+                    <div class="confirmation-statuses"><span class="status-badge status-confirmed" id="confirmationBookingStatus">Confirmed</span><span class="status-badge status-payment" id="confirmationPaymentStatus">Payment pending</span></div>
+                </div>
+                <div class="confirmation-property">
+                    <div class="property-photo-wrap confirmation-photo-wrap"><img id="confirmationImage" alt="" hidden/><div class="property-monogram" id="confirmationPlaceholder" aria-hidden="true">⌂</div></div>
+                    <div><h3 id="confirmationPropertyName">—</h3><p id="confirmationLocation">—</p></div>
+                </div>
+                <div class="confirmation-details">
+                    <div><span>Customer</span><strong id="confirmationCustomer">—</strong></div>
+                    <div><span>Check-in</span><strong id="confirmationCheckIn">—</strong></div>
+                    <div><span>Check-out</span><strong id="confirmationCheckOut">—</strong></div>
+                    <div><span>Guests</span><strong id="confirmationGuests">—</strong></div>
+                    <div><span>Room</span><strong id="confirmationRoom">—</strong></div>
+                    <div><span>Payment method</span><strong data-qr-text="QR (UPI)" data-project-text="No payment taken">Pay at the property</strong></div>
+                    <div class="confirmation-total"><span>Total price</span><strong id="confirmationTotal">—</strong></div>
+                </div>
+                <p class="confirmation-note" id="confirmationNote">Payment status is pending. Pay your host at the property.</p>
+                <div class="confirmation-actions">
+                    <button class="primary-button" id="viewMyTripsButton" type="button">View My Trips <span aria-hidden="true">→</span></button>
+                    <button class="secondary-button" id="viewPropertyButton" type="button">View Property</button>
+                </div>
+            </article>
+        </section>
+
+        <div class="payment-toast" id="paymentToast" role="status" aria-live="polite"></div>
+        <footer class="checkout-footer"><span>FlexiLodging · Find your kind of stay</span><span>Booking details are only available to the signed-in customer.</span></footer>
+    </main>
+</body>
+</html>

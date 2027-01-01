@@ -2,8 +2,9 @@
 
 const crypto = require("node:crypto");
 const { transaction } = require("../database");
-const { HttpError, nowIso, sendJson, readJson, requireRole, requiredString, validDate, parsePage, asInteger } = require("../api-utils");
+const { HttpError, nowIso, sendJson, readJson, requireRole, requiredString, validDate, parsePage, asInteger, MAX_ADVANCE_DAYS, nepalToday, addDays } = require("../api-utils");
 const { roomOwned } = require("./owner");
+const { PAYMENT_STATUS_SQL } = require("../qr-payments");
 
 function eachNight(start, end, callback) {
     const cursor = new Date(start + "T00:00:00.000Z");
@@ -34,7 +35,7 @@ function assertRoomUnitsAvailable(db, room, start, end, units, excludeBookingId)
 }
 
 function findBooking(db, ownerId, key) {
-    const row = db.prepare(`SELECT b.*, p.name AS property_name, p.owner_user_id, r.name AS room_name, r.room_type
+    const row = db.prepare(`SELECT b.*, ${PAYMENT_STATUS_SQL} AS shown_payment_status, p.name AS property_name, p.owner_user_id, r.name AS room_name, r.room_type
         FROM bookings b JOIN properties p ON p.id = b.property_id JOIN rooms r ON r.id = b.room_id
         WHERE p.owner_user_id = ? AND (b.id = ? OR b.reference = ?)`).get(ownerId, key, key);
     if (!row) throw new HttpError(404, "Booking not found.");
@@ -48,7 +49,7 @@ function formatBooking(row) {
         roomId: row.room_id, roomName: row.room_name, roomType: row.room_type,
         checkinDate: row.checkin_date, checkoutDate: row.checkout_date, adults: row.adults, children: row.children,
         roomCount: row.room_count, nightlyPriceNpr: row.nightly_price_npr, totalPriceNpr: row.total_price_npr,
-        status: row.status, paymentStatus: row.payment_status, statusReason: row.status_reason,
+        status: row.status, paymentMethod: row.payment_method, paymentStatus: row.shown_payment_status, statusReason: row.status_reason,
         bookedAt: row.created_at, updatedAt: row.updated_at
     };
 }
@@ -75,7 +76,7 @@ async function handleBookings(req, res, ctx, url) {
         if (search) { clauses.push("b.reference LIKE ?"); params.push("%" + search.trim().slice(0, 60) + "%"); }
         const where = clauses.join(" AND ");
         const total = Number(db.prepare(`SELECT COUNT(*) AS count FROM bookings b JOIN properties p ON p.id = b.property_id WHERE ${where}`).get(...params).count);
-        const rows = db.prepare(`SELECT b.*, p.name AS property_name, p.owner_user_id, r.name AS room_name, r.room_type
+        const rows = db.prepare(`SELECT b.*, ${PAYMENT_STATUS_SQL} AS shown_payment_status, p.name AS property_name, p.owner_user_id, r.name AS room_name, r.room_type
             FROM bookings b JOIN properties p ON p.id = b.property_id JOIN rooms r ON r.id = b.room_id
             WHERE ${where} ORDER BY b.created_at DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
         sendJson(res, 200, { data: rows.map(formatBooking), page, limit, total });
@@ -88,8 +89,10 @@ async function handleBookings(req, res, ctx, url) {
     }
     const bookingStatus = route.match(/^\/api\/owner\/bookings\/([^/]+)\/status$/);
     if (req.method === "POST" && bookingStatus) {
-        const booking = findBooking(db, user.id, bookingStatus[1]);
+        findBooking(db, user.id, bookingStatus[1]);
         const body = await readJson(req);
+        // Re-read after the body arrives: the guest may have cancelled in the meantime.
+        const booking = findBooking(db, user.id, bookingStatus[1]);
         const nextStatus = requiredString(body.status, "Booking status", 20);
         const reason = body.reason == null ? "" : String(body.reason).trim().slice(0, 1000);
         const allowed = {
@@ -99,13 +102,18 @@ async function handleBookings(req, res, ctx, url) {
         };
         if (!allowed[booking.status] || !allowed[booking.status].has(nextStatus)) throw new HttpError(409, "That booking status transition is not allowed.");
         if ((nextStatus === "rejected" || nextStatus === "cancelled") && reason.length < 3) throw new HttpError(400, "Provide a short reason for rejecting or cancelling this booking.");
-        if (nextStatus === "completed" && booking.checkout_date > new Date().toISOString().slice(0, 10)) {
+        if (nextStatus === "completed" && booking.checkout_date > nepalToday()) {
             throw new HttpError(409, "A stay can only be marked completed after its check-out date.");
         }
         transaction(db, () => {
-            const room = db.prepare("SELECT * FROM rooms WHERE id = ? AND deleted_at IS NULL").get(booking.room_id);
-            if (!room) throw new HttpError(409, "The booked room record is unavailable; contact support.");
-            if (nextStatus === "confirmed") assertRoomUnitsAvailable(db, room, booking.checkin_date, booking.checkout_date, booking.room_count, booking.id);
+            if (nextStatus === "confirmed") {
+                if (booking.shown_payment_status.startsWith("qr_") && booking.shown_payment_status !== "qr_received") {
+                    throw new HttpError(409, "This booking is confirmed automatically once the administrator marks its QR payment as received.");
+                }
+                const room = db.prepare("SELECT * FROM rooms WHERE id = ? AND deleted_at IS NULL").get(booking.room_id);
+                if (!room) throw new HttpError(409, "This room has been archived, so the booking cannot be confirmed. Reject or cancel it instead.");
+                assertRoomUnitsAvailable(db, room, booking.checkin_date, booking.checkout_date, booking.room_count, booking.id);
+            }
             db.prepare("UPDATE bookings SET status = ?, status_reason = ?, updated_at = ? WHERE id = ?")
                 .run(nextStatus, reason, nowIso(), booking.id);
         });
@@ -114,7 +122,7 @@ async function handleBookings(req, res, ctx, url) {
     }
 
     if (req.method === "GET" && route === "/api/owner/availability") {
-        const month = url.searchParams.get("month") || new Date().toISOString().slice(0, 7);
+        const month = url.searchParams.get("month") || nepalToday().slice(0, 7);
         if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, "Month must use YYYY-MM format.");
         const roomId = url.searchParams.get("roomId");
         const rooms = roomId
@@ -151,8 +159,9 @@ async function handleBookings(req, res, ctx, url) {
         const room = roomOwned(db, requiredString(body.roomId, "Room", 80), user.id);
         const start = validDate(body.startDate, "Start date");
         const end = validDate(body.endDate, "End date");
-        const today = new Date().toISOString().slice(0, 10);
+        const today = nepalToday();
         if (start < today || end <= start) throw new HttpError(400, "Choose a current/future start date and an end date after it.");
+        if (end > addDays(today, MAX_ADVANCE_DAYS + 90)) throw new HttpError(400, "Dates can be blocked up to about two years ahead.");
         const unitsBlocked = asInteger(body.unitsBlocked, "Units to block", 1, room.unit_count);
         const reason = body.reason == null ? "" : String(body.reason).trim().slice(0, 300);
         const id = crypto.randomUUID();

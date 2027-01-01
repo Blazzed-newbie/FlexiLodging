@@ -320,3 +320,13 @@ td small { margin-top: 3px; color: #969c93 }
 @media(prefers-reduced-motion: reduce) {
     *,*::before,*::after { scroll-behavior: auto !important; transition-duration: .01ms !important }
 }
+.review-notice { margin: 0 0 14px; border: 1px solid #eadfc6; border-radius: 10px; padding: 11px 13px; background: #fffaf0; color: #6f5526; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere }
+.saved-image .status-badge { position: absolute; top: 6px; left: 6px }
+.admin-proposed { margin: 15px 0; border-color: #eadfc6; background: #fffdf8 }
+.admin-proposed h4 { margin: 12px 0 6px; color: #394337; font: 700 11px Manrope,sans-serif }
+.admin-proposed td { max-width: 260px; overflow-wrap: anywhere; white-space: pre-line }
+.admin-detail-actions { flex-wrap: wrap }
+
+.side-link .payment-count { margin-left: auto; min-width: 19px; padding: 0 5px; border-radius: 10px; background: #c8102e; color: #fff; font-size: 11px; line-height: 19px; text-align: center }
+#actionAmountLabel:not(.hidden) { display: grid; gap: 7px; margin-bottom: 16px; font-size: 13px; font-weight: 700 }
+#actionAmount { width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid #dfe3db; border-radius: 9px }

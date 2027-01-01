@@ -5,14 +5,20 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { transaction } = require("../database");
 const { hashPassword, verifyPassword, createSession } = require("../auth");
+const { PAYMENT_STATUS_SQL } = require("../qr-payments");
 const {
     HttpError, nowIso, sendJson, readJson, sessionCookie, tokenHash, requireRole, readSessionUser,
     requiredString, optionalString, validEmail, validPhone, parsePage, asInteger, parseJsonArray
 } = require("../api-utils");
+const {
+    PROPERTY_REVIEW_COLUMNS, ROOM_REVIEW_COLUMNS, assertNotSuspended, parseChanges, changedFields, stageChanges,
+    touchProperty, hasPendingChanges
+} = require("../listing-review");
 
 const PROPERTY_TYPES = new Set(["Hotel", "Resort", "Homestay", "Guesthouse", "Hostel", "Villa", "Lodge"]);
 const ROOM_TYPES = new Set(["Single", "Double", "Twin", "Family", "Suite", "Dormitory", "Cottage", "Other"]);
 const IMAGE_LIMIT = 4 * 1024 * 1024;
+const MAX_STORED_IMAGES = { property: 40, room: 20 };
 
 function owner(req, db) {
     return requireRole(req, db, ["owner"]);
@@ -31,6 +37,21 @@ function roomOwned(db, id, ownerId) {
     return room;
 }
 
+function editableProperty(db, id, ownerId) {
+    const property = propertyOwned(db, id, ownerId);
+    assertNotSuspended(property);
+    return property;
+}
+
+function editableRoom(db, id, ownerId) {
+    const room = roomOwned(db, id, ownerId);
+    return { room, property: editableProperty(db, room.property_id, ownerId) };
+}
+
+function amenityNames(input) {
+    return parseJsonArray(input, "Amenities", 30).map(item => requiredString(item, "Amenity", 60, 2));
+}
+
 function readAmenityNames(db, relation, parentColumn, parentId) {
     if (!new Set(["property_amenities", "room_amenities"]).has(relation)) throw new Error("Unexpected amenity relation.");
     return db.prepare(`SELECT a.name FROM ${relation} pa JOIN amenities a ON a.id = pa.amenity_id WHERE pa.${parentColumn} = ? ORDER BY a.name`)
@@ -39,7 +60,7 @@ function readAmenityNames(db, relation, parentColumn, parentId) {
 
 function setAmenities(db, relation, parentColumn, parentId, input) {
     if (!new Set(["property_amenities", "room_amenities"]).has(relation)) throw new Error("Unexpected amenity relation.");
-    const names = parseJsonArray(input, "Amenities", 30).map(item => requiredString(item, "Amenity", 60, 2));
+    const names = amenityNames(input);
     db.prepare(`DELETE FROM ${relation} WHERE ${parentColumn} = ?`).run(parentId);
     for (const name of [...new Set(names.map(item => item.toLocaleLowerCase()))]) {
         const displayName = names.find(item => item.toLocaleLowerCase() === name);
@@ -52,8 +73,8 @@ function setAmenities(db, relation, parentColumn, parentId, input) {
 
 function getImages(db, table, parentColumn, parentId) {
     if (!new Set(["property_images", "room_images"]).has(table)) throw new Error("Unexpected image table.");
-    return db.prepare(`SELECT id, file_key AS fileKey, mime_type AS mimeType, byte_size AS byteSize, is_primary AS isPrimary
-        FROM ${table} WHERE ${parentColumn} = ? ORDER BY is_primary DESC, created_at, id`).all(parentId)
+    return db.prepare(`SELECT id, file_key AS fileKey, mime_type AS mimeType, byte_size AS byteSize, is_primary AS isPrimary,
+        review_status AS reviewStatus FROM ${table} WHERE ${parentColumn} = ? ORDER BY is_primary DESC, created_at, id`).all(parentId)
         .map(image => ({ ...image, isPrimary: Boolean(image.isPrimary), url: "/uploads/" + image.fileKey }));
 }
 
@@ -63,7 +84,8 @@ function formatRoom(db, room) {
         maxAdults: room.max_adults, maxChildren: room.max_children, unitCount: room.unit_count,
         nightlyPriceNpr: room.nightly_price_npr, enabled: Boolean(room.enabled),
         amenities: readAmenityNames(db, "room_amenities", "room_id", room.id),
-        images: getImages(db, "room_images", "room_id", room.id), deleted: Boolean(room.deleted_at)
+        images: getImages(db, "room_images", "room_id", room.id), deleted: Boolean(room.deleted_at),
+        reviewStatus: room.review_status, changesStatus: room.changes_status, pendingChanges: parseChanges(room.pending_changes)
     };
 }
 
@@ -81,7 +103,9 @@ function formatProperty(db, property, includeRooms) {
         rejectionReason: property.rejection_reason || "", createdAt: property.created_at, updatedAt: property.updated_at,
         amenities: readAmenityNames(db, "property_amenities", "property_id", property.id),
         images: getImages(db, "property_images", "property_id", property.id),
-        roomCount: Number(property.room_count || 0), archived: Boolean(property.deleted_at)
+        roomCount: Number(property.room_count || 0), archived: Boolean(property.deleted_at),
+        changesStatus: property.changes_status, changesNote: property.changes_note,
+        pendingChanges: parseChanges(property.pending_changes), hasPendingChanges: hasPendingChanges(db, property.id)
     };
     if (includeRooms) {
         const rooms = db.prepare("SELECT * FROM rooms WHERE property_id = ? AND deleted_at IS NULL ORDER BY created_at, name").all(property.id);
@@ -94,7 +118,7 @@ const PROPERTY_SELECT = `SELECT p.*, d.name AS destination_name, d.region AS des
     (SELECT COUNT(*) FROM rooms r WHERE r.property_id = p.id AND r.deleted_at IS NULL) AS room_count
     FROM properties p JOIN destinations d ON d.id = p.destination_id`;
 
-function propertyInput(db, body, current) {
+function propertyInput(db, body) {
     const propertyType = requiredString(body.propertyType, "Property type", 40);
     if (!PROPERTY_TYPES.has(propertyType)) throw new HttpError(400, "Choose a supported property type.");
     const destinationId = requiredString(body.destinationId, "Destination", 80);
@@ -122,8 +146,13 @@ function propertyInput(db, body, current) {
         latitude, longitude, checkinTime, checkoutTime,
         maxGuestCapacity: asInteger(body.maxGuestCapacity, "Maximum guest capacity", 1, 2000),
         houseRules: optionalString(body.houseRules, "House rules", 3000),
-        amenities: parseJsonArray(body.amenities, "Amenities", 30)
+        amenities: amenityNames(body.amenities)
     };
+}
+
+function proposedCapacity(property) {
+    const changes = parseChanges(property.pending_changes);
+    return Number(changes && changes.maxGuestCapacity || property.max_guest_capacity);
 }
 
 function roomInput(body) {
@@ -137,7 +166,7 @@ function roomInput(body) {
         unitCount: asInteger(body.unitCount, "Available unit count", 1, 500),
         nightlyPriceNpr: asInteger(body.nightlyPriceNpr, "Nightly price in NPR", 1, 10000000),
         enabled: body.enabled === false ? 0 : 1,
-        amenities: parseJsonArray(body.amenities, "Amenities", 30)
+        amenities: amenityNames(body.amenities)
     };
 }
 
@@ -162,7 +191,8 @@ async function handleImageUpload(req, res, ctx, user, entityType, entityId) {
     const body = await readJson(req, 46 * 1024 * 1024);
     const images = parseJsonArray(body.images, "Images", entityType === "property" ? 8 : 5);
     if (!images.length) throw new HttpError(400, "Choose at least one image to upload.");
-    const parent = entityType === "property" ? propertyOwned(ctx.db, entityId, user.id) : roomOwned(ctx.db, entityId, user.id);
+    const parentProperty = () => entityType === "property" ? editableProperty(ctx.db, entityId, user.id) : editableRoom(ctx.db, entityId, user.id).property;
+    parentProperty();
     const table = entityType === "property" ? "property_images" : "room_images";
     const parentColumn = entityType === "property" ? "property_id" : "room_id";
     const stored = [];
@@ -174,14 +204,21 @@ async function handleImageUpload(req, res, ctx, user, entityType, entityId) {
             stored.push({ ...decoded, filePath, primary: image.primary === true });
         }
         transaction(ctx.db, () => {
-            const count = ctx.db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ${parentColumn} = ?`).get(entityId).count;
+            const property = parentProperty();
+            const needsReview = property.listing_status === "published";
+            const count = Number(ctx.db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ${parentColumn} = ?`).get(entityId).count);
+            if (count + stored.length > MAX_STORED_IMAGES[entityType]) {
+                throw new HttpError(400, "A " + entityType + " can have at most " + MAX_STORED_IMAGES[entityType] + " photos.");
+            }
+            const makeFirstPrimary = count === 0;
+            // A photo awaiting review must not displace the approved cover photo.
+            if (needsReview && !makeFirstPrimary) stored.forEach(image => { image.primary = false; });
             const requestHasPrimary = stored.some(image => image.primary);
-            const makeFirstPrimary = Number(count) === 0;
             if (requestHasPrimary || makeFirstPrimary) ctx.db.prepare(`UPDATE ${table} SET is_primary = 0 WHERE ${parentColumn} = ?`).run(entityId);
-            const insert = ctx.db.prepare(`INSERT INTO ${table} (id, ${parentColumn}, file_key, mime_type, byte_size, is_primary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+            const insert = ctx.db.prepare(`INSERT INTO ${table} (id, ${parentColumn}, file_key, mime_type, byte_size, is_primary, review_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
             stored.forEach((image, index) => insert.run(crypto.randomUUID(), entityId, image.key, image.mime, image.buffer.length,
-                Number(image.primary || (makeFirstPrimary && index === 0)), nowIso()));
-            if (entityType === "property") ctx.db.prepare("UPDATE properties SET updated_at = ? WHERE id = ?").run(nowIso(), parent.id);
+                Number(image.primary || (makeFirstPrimary && !requestHasPrimary && index === 0)), needsReview ? "pending" : "live", nowIso()));
+            touchProperty(ctx.db, property.id, needsReview);
         });
     } catch (error) {
         await Promise.all(stored.map(image => fs.promises.rm(image.filePath, { force: true }).catch(() => {})));
@@ -191,7 +228,7 @@ async function handleImageUpload(req, res, ctx, user, entityType, entityId) {
 }
 
 async function handleImageDelete(req, res, ctx, user, entityType, entityId, imageId) {
-    const parent = entityType === "property" ? propertyOwned(ctx.db, entityId, user.id) : roomOwned(ctx.db, entityId, user.id);
+    const parent = entityType === "property" ? editableProperty(ctx.db, entityId, user.id) : editableRoom(ctx.db, entityId, user.id).property;
     const table = entityType === "property" ? "property_images" : "room_images";
     const parentColumn = entityType === "property" ? "property_id" : "room_id";
     const image = ctx.db.prepare(`SELECT * FROM ${table} WHERE id = ? AND ${parentColumn} = ?`).get(imageId, entityId);
@@ -200,10 +237,11 @@ async function handleImageDelete(req, res, ctx, user, entityType, entityId, imag
         ctx.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(imageId);
         const count = ctx.db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE ${parentColumn} = ?`).get(entityId).count;
         if (Number(image.is_primary) && Number(count)) {
-            const next = ctx.db.prepare(`SELECT id FROM ${table} WHERE ${parentColumn} = ? ORDER BY created_at, id LIMIT 1`).get(entityId);
+            const next = ctx.db.prepare(`SELECT id FROM ${table} WHERE ${parentColumn} = ?
+                ORDER BY CASE review_status WHEN 'live' THEN 0 ELSE 1 END, created_at, id LIMIT 1`).get(entityId);
             ctx.db.prepare(`UPDATE ${table} SET is_primary = 1 WHERE id = ?`).run(next.id);
         }
-        if (entityType === "property") ctx.db.prepare("UPDATE properties SET updated_at = ? WHERE id = ?").run(nowIso(), parent.id);
+        touchProperty(ctx.db, parent.id);
     });
     await fs.promises.rm(path.join(ctx.uploadsDir, image.file_key), { force: true }).catch(() => {});
     sendJson(res, 200, { ok: true });
@@ -212,13 +250,14 @@ async function handleImageDelete(req, res, ctx, user, entityType, entityId, imag
 function makeCoverImage(db, entityType, entityId, imageId, ownerId) {
     const table = entityType === "property" ? "property_images" : "room_images";
     const parentColumn = entityType === "property" ? "property_id" : "room_id";
-    const entity = entityType === "property" ? propertyOwned(db, entityId, ownerId) : roomOwned(db, entityId, ownerId);
-    const image = db.prepare(`SELECT id FROM ${table} WHERE id = ? AND ${parentColumn} = ?`).get(imageId, entityId);
+    const property = entityType === "property" ? editableProperty(db, entityId, ownerId) : editableRoom(db, entityId, ownerId).property;
+    const image = db.prepare(`SELECT id, review_status FROM ${table} WHERE id = ? AND ${parentColumn} = ?`).get(imageId, entityId);
     if (!image) throw new HttpError(404, "Image not found.");
+    if (image.review_status !== "live") throw new HttpError(409, "This photo must be approved before it can be the cover image.");
     transaction(db, () => {
         db.prepare(`UPDATE ${table} SET is_primary = 0 WHERE ${parentColumn} = ?`).run(entityId);
         db.prepare(`UPDATE ${table} SET is_primary = 1 WHERE id = ?`).run(imageId);
-        if (entityType === "property") db.prepare("UPDATE properties SET updated_at = ? WHERE id = ?").run(nowIso(), entity.id);
+        touchProperty(db, property.id);
     });
 }
 
@@ -254,7 +293,7 @@ function dashboardData(db, userId) {
         .get(userId, userId, userId, userId, userId, userId, userId, userId, userId);
     const recent = db.prepare(`SELECT b.reference, b.guest_name AS guestName, p.name AS propertyName, r.name AS roomName,
         b.checkin_date AS checkin, b.checkout_date AS checkout, b.room_count AS rooms, b.total_price_npr AS totalNpr,
-        b.status, b.payment_status AS paymentStatus, b.created_at AS createdAt
+        b.status, ${PAYMENT_STATUS_SQL} AS paymentStatus, b.created_at AS createdAt
         FROM bookings b JOIN properties p ON p.id = b.property_id JOIN rooms r ON r.id = b.room_id
         WHERE p.owner_user_id = ? ORDER BY b.created_at DESC LIMIT 8`).all(userId);
     const performance = db.prepare(`SELECT p.id, p.name, p.listing_status AS listingStatus, p.is_active AS isActive,
@@ -266,7 +305,7 @@ function dashboardData(db, userId) {
         counts: Object.fromEntries(Object.entries(counts).map(([key, value]) => [key, Number(value)])),
         recentBookings: recent,
         propertyPerformance: performance.map(item => ({ ...item, isActive: Boolean(item.isActive), bookings: Number(item.bookings), estimatedValueNpr: Number(item.estimatedValueNpr), averageRating: Number(Number(item.averageRating).toFixed(1)) })),
-        revenueNote: "Estimated booking value only. Payments are simulated; no money is collected or transferred."
+        revenueNote: "Estimated booking value only, not money paid out to you."
     };
 }
 
@@ -286,7 +325,7 @@ function earningsData(db, ownerId) {
         WHERE p.owner_user_id = ? AND b.status IN ('confirmed','completed') AND b.checkin_date >= date('now', '-11 months', 'start of month')
         GROUP BY substr(b.checkin_date, 1, 7) ORDER BY month`).all(ownerId);
     const transactions = db.prepare(`SELECT b.reference, p.name AS propertyName, b.total_price_npr AS amountNpr,
-        b.payment_status AS paymentStatus, b.status AS bookingStatus, b.created_at AS createdAt
+        ${PAYMENT_STATUS_SQL} AS paymentStatus, b.status AS bookingStatus, b.created_at AS createdAt
         FROM bookings b JOIN properties p ON p.id = b.property_id WHERE p.owner_user_id = ?
         ORDER BY b.created_at DESC LIMIT 50`).all(ownerId);
     return {
@@ -294,7 +333,7 @@ function earningsData(db, ownerId) {
         byProperty: byProperty.map(item => ({ ...item, bookings: Number(item.bookings), estimatedValueNpr: Number(item.estimatedValueNpr) })),
         monthly: monthly.map(item => ({ ...item, bookings: Number(item.bookings), estimatedValueNpr: Number(item.estimatedValueNpr) })),
         transactions,
-        note: "Estimated value is based on confirmed/completed bookings. Simulated recorded value is not a real payment or payout."
+        note: "Estimated value is based on confirmed/completed bookings. This is not a payout."
     };
 }
 
@@ -389,15 +428,29 @@ async function handleOwner(req, res, ctx, url) {
         return true;
     }
     if (req.method === "PUT" && propertyMatch) {
-        const property = propertyOwned(db, propertyMatch[1], user.id);
+        editableProperty(db, propertyMatch[1], user.id);
         const body = await readJson(req);
-        const fields = propertyInput(db, body, property);
-        const status = body.submit === true ? "pending_approval" : (["published", "rejected"].includes(property.listing_status) ? "pending_approval" : property.listing_status);
+        const fields = propertyInput(db, body);
+        const property = editableProperty(db, propertyMatch[1], user.id);
+        if (property.listing_status === "published") {
+            const staged = transaction(db, () => {
+                db.prepare("UPDATE properties SET checkin_time = ?, checkout_time = ? WHERE id = ?").run(fields.checkinTime, fields.checkoutTime, property.id);
+                const needsReview = stageChanges(db, "properties", property.id, changedFields(property,
+                    readAmenityNames(db, "property_amenities", "property_id", property.id), fields, PROPERTY_REVIEW_COLUMNS));
+                touchProperty(db, property.id, true);
+                return needsReview;
+            });
+            const updated = db.prepare(PROPERTY_SELECT + " WHERE p.id = ?").get(property.id);
+            sendJson(res, 200, { property: formatProperty(db, updated, true), changesPendingReview: staged });
+            return true;
+        }
+        const status = body.submit === true ? "pending_approval" : (property.listing_status === "rejected" ? "pending_approval" : property.listing_status);
         transaction(db, () => {
             db.prepare(`UPDATE properties SET name = ?, property_type = ?, description = ?, contact_phone = ?, contact_email = ?,
                 destination_id = ?, province = ?, district = ?, municipality = ?, street_address = ?, latitude = ?, longitude = ?,
                 checkin_time = ?, checkout_time = ?, max_guest_capacity = ?, house_rules = ?, listing_status = ?, approval_note = '',
                 rejected_by = NULL, rejected_at = NULL, rejection_reason = '', approved_by = NULL, approved_at = NULL,
+                pending_changes = NULL, changes_status = 'none', changes_note = '',
                 is_active = CASE WHEN ? = 'pending_approval' THEN 1 ELSE is_active END, updated_at = ?
                 WHERE id = ? AND owner_user_id = ?`)
                 .run(fields.name, fields.propertyType, fields.description, fields.contactPhone, fields.contactEmail, fields.destinationId,
@@ -427,16 +480,17 @@ async function handleOwner(req, res, ctx, url) {
         return true;
     }
     if (propertyAction && propertyAction[2] === "activation" && req.method === "POST") {
-        const property = propertyOwned(db, propertyAction[1], user.id);
+        editableProperty(db, propertyAction[1], user.id);
         const body = await readJson(req);
+        const property = editableProperty(db, propertyAction[1], user.id);
         if (typeof body.active !== "boolean") throw new HttpError(400, "Choose whether the property should be active.");
         db.prepare("UPDATE properties SET is_active = ?, updated_at = ? WHERE id = ?").run(Number(body.active), nowIso(), property.id);
         sendJson(res, 200, { ok: true, active: body.active });
         return true;
     }
     if (propertyAction && propertyAction[2] === "submit" && req.method === "POST") {
-        const property = propertyOwned(db, propertyAction[1], user.id);
-        if (property.listing_status === "suspended") throw new HttpError(409, "A suspended property cannot be submitted. Contact an administrator.");
+        const property = editableProperty(db, propertyAction[1], user.id);
+        if (property.listing_status === "published") throw new HttpError(409, "This property is already approved. Saved changes are sent for review automatically.");
         const roomCount = Number(db.prepare("SELECT COUNT(*) AS count FROM rooms WHERE property_id = ? AND deleted_at IS NULL AND enabled = 1").get(property.id).count);
         if (!roomCount) throw new HttpError(409, "Add at least one enabled room before submitting this property.");
         db.prepare(`UPDATE properties SET listing_status = 'pending_approval', is_active = 1, approval_note = '',
@@ -446,7 +500,7 @@ async function handleOwner(req, res, ctx, url) {
         return true;
     }
     if (req.method === "DELETE" && propertyMatch) {
-        const property = propertyOwned(db, propertyMatch[1], user.id);
+        const property = editableProperty(db, propertyMatch[1], user.id);
         db.prepare("UPDATE properties SET deleted_at = ?, is_active = 0, updated_at = ? WHERE id = ?").run(nowIso(), nowIso(), property.id);
         sendJson(res, 200, { ok: true, archived: true, historyPreserved: true });
         return true;
@@ -469,37 +523,50 @@ async function handleOwner(req, res, ctx, url) {
     const roomMatch = route.match(/^\/api\/owner\/rooms\/([^/]+)$/);
     if (req.method === "POST" && route === "/api/owner/rooms") {
         const body = await readJson(req);
-        const property = propertyOwned(db, requiredString(body.propertyId, "Property", 80), user.id);
+        const property = editableProperty(db, requiredString(body.propertyId, "Property", 80), user.id);
         const fields = roomInput(body);
-        if (fields.maxAdults + fields.maxChildren > property.max_guest_capacity) throw new HttpError(400, "Room occupancy cannot exceed the property guest capacity.");
+        const needsReview = property.listing_status === "published";
+        if (fields.maxAdults + fields.maxChildren > proposedCapacity(property)) throw new HttpError(400, "Room occupancy cannot exceed the property guest capacity.");
         const id = crypto.randomUUID();
         const timestamp = nowIso();
         transaction(db, () => {
             db.prepare(`INSERT INTO rooms (id, property_id, name, description, room_type, max_adults, max_children, unit_count,
-                nightly_price_npr, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                nightly_price_npr, enabled, review_status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
                 .run(id, property.id, fields.name, fields.description, fields.roomType, fields.maxAdults, fields.maxChildren,
-                    fields.unitCount, fields.nightlyPriceNpr, fields.enabled, timestamp, timestamp);
+                    fields.unitCount, fields.nightlyPriceNpr, fields.enabled, needsReview ? "pending" : "live", timestamp, timestamp);
             setAmenities(db, "room_amenities", "room_id", id, fields.amenities);
+            touchProperty(db, property.id, needsReview);
         });
         const room = db.prepare("SELECT * FROM rooms WHERE id = ?").get(id);
-        sendJson(res, 201, { room: formatRoom(db, room) });
+        sendJson(res, 201, { room: formatRoom(db, room), changesPendingReview: needsReview });
         return true;
     }
     if (req.method === "PUT" && roomMatch) {
-        const room = roomOwned(db, roomMatch[1], user.id);
+        editableRoom(db, roomMatch[1], user.id);
         const body = await readJson(req);
         const fields = roomInput(body);
-        const property = propertyOwned(db, room.property_id, user.id);
-        if (fields.maxAdults + fields.maxChildren > property.max_guest_capacity) throw new HttpError(400, "Room occupancy cannot exceed the property guest capacity.");
-        transaction(db, () => {
+        const { room, property } = editableRoom(db, roomMatch[1], user.id);
+        if (fields.maxAdults + fields.maxChildren > proposedCapacity(property)) throw new HttpError(400, "Room occupancy cannot exceed the property guest capacity.");
+        const published = property.listing_status === "published";
+        const needsReview = transaction(db, () => {
             assertInventoryNotReduced(db, room, fields.unitCount);
+            if (published && room.review_status === "live") {
+                db.prepare("UPDATE rooms SET unit_count = ?, enabled = ?, updated_at = ? WHERE id = ?")
+                    .run(fields.unitCount, fields.enabled, nowIso(), room.id);
+                const staged = stageChanges(db, "rooms", room.id, changedFields(room,
+                    readAmenityNames(db, "room_amenities", "room_id", room.id), fields, ROOM_REVIEW_COLUMNS));
+                touchProperty(db, property.id, staged);
+                return staged;
+            }
             db.prepare(`UPDATE rooms SET name = ?, description = ?, room_type = ?, max_adults = ?, max_children = ?, unit_count = ?,
-                nightly_price_npr = ?, enabled = ?, updated_at = ? WHERE id = ?`)
+                nightly_price_npr = ?, enabled = ?, updated_at = ?, review_status = ?, pending_changes = NULL, changes_status = 'none' WHERE id = ?`)
                 .run(fields.name, fields.description, fields.roomType, fields.maxAdults, fields.maxChildren, fields.unitCount,
-                    fields.nightlyPriceNpr, fields.enabled, nowIso(), room.id);
+                    fields.nightlyPriceNpr, fields.enabled, nowIso(), published ? "pending" : "live", room.id);
             setAmenities(db, "room_amenities", "room_id", room.id, fields.amenities);
+            touchProperty(db, property.id, published);
+            return published;
         });
-        sendJson(res, 200, { room: formatRoom(db, db.prepare("SELECT * FROM rooms WHERE id = ?").get(room.id)) });
+        sendJson(res, 200, { room: formatRoom(db, db.prepare("SELECT * FROM rooms WHERE id = ?").get(room.id)), changesPendingReview: needsReview });
         return true;
     }
     const roomImages = route.match(/^\/api\/owner\/rooms\/([^/]+)\/images$/);
@@ -520,8 +587,16 @@ async function handleOwner(req, res, ctx, url) {
         return true;
     }
     if (req.method === "DELETE" && roomMatch) {
-        const room = roomOwned(db, roomMatch[1], user.id);
-        db.prepare("UPDATE rooms SET enabled = 0, deleted_at = ?, updated_at = ? WHERE id = ?").run(nowIso(), nowIso(), room.id);
+        transaction(db, () => {
+            const { room, property } = editableRoom(db, roomMatch[1], user.id);
+            const active = Number(db.prepare("SELECT COUNT(*) AS count FROM bookings WHERE room_id = ? AND status IN ('pending','confirmed')").get(room.id).count);
+            if (active) {
+                throw new HttpError(409, "This room has " + active + " active booking" + (active === 1 ? "" : "s") +
+                    ". Complete, cancel or reject " + (active === 1 ? "it" : "them") + " before archiving, or disable the room to stop new bookings.", { activeBookings: active });
+            }
+            db.prepare("UPDATE rooms SET enabled = 0, deleted_at = ?, updated_at = ? WHERE id = ?").run(nowIso(), nowIso(), room.id);
+            touchProperty(db, property.id);
+        });
         sendJson(res, 200, { ok: true, archived: true, historyPreserved: true });
         return true;
     }
@@ -529,4 +604,4 @@ async function handleOwner(req, res, ctx, url) {
     throw new HttpError(404, "Owner API route not found.");
 }
 
-module.exports = { handleOwner, formatProperty, formatRoom, PROPERTY_SELECT, propertyOwned, roomOwned };
+module.exports = { handleOwner, formatProperty, setAmenities, PROPERTY_SELECT, roomOwned };

@@ -5,15 +5,41 @@ const { transaction } = require("../database");
 const { hashPassword, verifyPassword, createSession } = require("../auth");
 const {
     HttpError, nowIso, sendJson, readJson, sessionCookie, clearSessionCookie, tokenHash,
-    readSessionUser, hasRole, requiredString, validEmail, validPhone, cookieValue
+    readSessionUser, hasRole, requiredString, validEmail, validPhone, cookieValue, clientAddress
 } = require("../api-utils");
 
 const loginAttempts = new Map();
 const MAX_ATTEMPTS = 12;
 const WINDOW_MS = 15 * 60 * 1000;
+const registrations = new Map();
+// High enough for a whole class on one college network.
+const MAX_REGISTRATIONS = 40;
+const REGISTRATION_WINDOW_MS = 60 * 60 * 1000;
 
-function clientKey(req, email) {
-    return (req.socket.remoteAddress || "unknown") + ":" + String(email || "").toLowerCase();
+// Public site only: stops one visitor from filling the database with accounts.
+function limitRegistrations(req, env) {
+    if (!env || env.NODE_ENV !== "production") return;
+    const now = Date.now();
+    for (const [key, record] of registrations) if (now - record.startedAt >= REGISTRATION_WINDOW_MS) registrations.delete(key);
+    const address = clientAddress(req, env);
+    const record = registrations.get(address) || { startedAt: now, count: 0 };
+    if (record.count >= MAX_REGISTRATIONS) throw new HttpError(429, "Too many new accounts from this network. Please try again in an hour.");
+    record.count++;
+    registrations.set(address, record);
+}
+
+function clientKey(req, email, env) {
+    return clientAddress(req, env) + ":" + String(email || "").toLowerCase();
+}
+
+function recordFailedLogin(key) {
+    const now = Date.now();
+    const current = loginAttempts.get(key);
+    if (current && now - current.startedAt < WINDOW_MS) current.count++;
+    else loginAttempts.set(key, { startedAt: now, count: 1 });
+    if (loginAttempts.size > 2000) {
+        for (const [storedKey, record] of loginAttempts) if (now - record.startedAt >= WINDOW_MS) loginAttempts.delete(storedKey);
+    }
 }
 
 function publicUser(user) {
@@ -36,6 +62,7 @@ async function handleAuth(req, res, ctx, url) {
     }
 
     if (req.method === "POST" && ["/api/auth/register-owner", "/api/auth/register-traveller"].includes(url.pathname)) {
+        limitRegistrations(req, ctx.env);
         const body = await readJson(req);
         const fullName = requiredString(body.fullName, "Full name", 100, 2);
         const email = validEmail(body.email);
@@ -105,7 +132,7 @@ async function handleAuth(req, res, ctx, url) {
         const adminOnly = url.pathname === "/api/auth/admin-login";
         const body = await readJson(req);
         const email = validEmail(body.email);
-        const key = clientKey(req, email);
+        const key = clientKey(req, email, ctx.env);
         const current = loginAttempts.get(key);
         if (current && Date.now() - current.startedAt < WINDOW_MS && current.count >= MAX_ATTEMPTS) {
             throw new HttpError(429, "Too many sign-in attempts. Please wait 15 minutes and try again.");
@@ -118,13 +145,11 @@ async function handleAuth(req, res, ctx, url) {
         `).get(email);
         const password = typeof body.password === "string" ? body.password : "";
         if (!account || !verifyPassword(password, account.password_hash)) {
-            if (!current || Date.now() - current.startedAt >= WINDOW_MS) loginAttempts.set(key, { startedAt: Date.now(), count: 1 });
-            else current.count++;
+            recordFailedLogin(key);
             throw new HttpError(401, adminOnly ? "Administrator ID or password is incorrect." : "Email or password is incorrect.");
         }
         if (adminOnly && !(Number(account.is_admin) || account.primary_role === "admin")) {
-            if (!current || Date.now() - current.startedAt >= WINDOW_MS) loginAttempts.set(key, { startedAt: Date.now(), count: 1 });
-            else current.count++;
+            recordFailedLogin(key);
             throw new HttpError(401, "Administrator ID or password is incorrect.");
         }
         if (account.account_status !== "active") {

@@ -11,9 +11,11 @@
     "dev": "node --watch server.js",
     "test:owner": "node --test tests/owner-workflow.test.js",
     "test:ai": "node --test tests/flexi-ai.test.js",
-    "test": "node --test tests/owner-workflow.test.js tests/flexi-ai.test.js"
+    "test:regressions": "node --test tests/regressions.test.js",
+    "test": "node --test tests/owner-workflow.test.js tests/flexi-ai.test.js tests/regressions.test.js tests/qr-payments.test.js"
   },
   "dependencies": {
+    "nodemailer": "^11.4.1",
     "openai": "^7.66.0"
   }
 }

@@ -1,9 +1,22 @@
-data/
-uploads/
-node_modules/
+# Secrets
 .env
 .env.*
 !.env.example
+
+# User accounts, bookings and uploaded photos
+data/
+uploads/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+
+# The hotels' own photos
+hotel-photos/
+
+# Your own payment QR
+payment-qr.svg
+
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

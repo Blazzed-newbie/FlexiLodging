@@ -25,6 +25,7 @@ function verifyPassword(password, stored) {
 
 function createSession(db, userId) {
     const token = crypto.randomBytes(32).toString("base64url");
+    db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
     const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
     db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
         .run(crypto.createHash("sha256").update(token).digest("hex"), userId, expiresAt, nowIso());
@@ -35,6 +36,9 @@ function bootstrapAdmin(db, env) {
     const email = String(env.FLEXILODGING_ADMIN_EMAIL || "").trim().toLowerCase();
     const password = String(env.FLEXILODGING_ADMIN_PASSWORD || "");
     if (!email && !password) return;
+    // Removing the one-time password after the first start must not stop later starts.
+    if (email && !password && db.prepare(`SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id = u.id
+        WHERE u.email = ? COLLATE NOCASE AND ur.role = 'admin'`).get(email)) return;
     if (!email || password.length < 12) {
         throw new Error("Set both FLEXILODGING_ADMIN_EMAIL and FLEXILODGING_ADMIN_PASSWORD (12+ characters) to bootstrap an administrator.");
     }

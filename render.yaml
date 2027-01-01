@@ -1,0 +1,35 @@
+# Render Blueprint: one always-on server with a persistent disk for the database and photos.
+services:
+  - type: web
+    name: flexilodging
+    runtime: node
+    plan: 0.5c-512mb
+    region: singapore
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: flexilodging-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: FLEXILODGING_DB_PATH
+        value: /var/data/flexilodging.sqlite
+      - key: FLEXILODGING_UPLOAD_DIR
+        value: /var/data/uploads
+      - key: FLEXILODGING_CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      - key: FLEXILODGING_ADMIN_EMAIL
+        sync: false
+      - key: FLEXILODGING_ADMIN_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FLEXILODGING_HOTELS
+        value: "on"

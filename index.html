@@ -4,7 +4,7 @@
         <meta charset="UTF-8"/>
         <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
         <meta name="theme-color" content="#c8102e"/>
-        <meta name="description" content="Explore Nepal destinations and illustrative demo stays across the country's cities, hills, lakes and mountain regions."/>
+        <meta name="description" content="Explore Nepal destinations and places to stay across the country's cities, hills, lakes and mountain regions."/>
         <title>FlexiLodging — Find your kind of stay</title>
         <link rel="preconnect" href="https://fonts.googleapis.com"/>
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
@@ -12,6 +12,7 @@
         <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
         <link rel="stylesheet" href="styles.css"/>
         <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+        <script src="site-data.js" defer></script>
         <script src="app.js" defer></script>
     </head>
     <body>
@@ -47,6 +48,13 @@
                     </button>
                 </div>
                 <button class="host-link" type="button" id="hostBtn"><span data-i18n="host">Become a host</span> <span aria-hidden="true">↗</span></button>
+                <div class="notification-area hidden" id="notificationArea">
+                    <button class="notification-button" id="notificationBtn" type="button" aria-expanded="false" aria-controls="notificationPanel" aria-label="Notifications">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 8H4c0-1 2-2 2-8Zm4 11h4"/></svg>
+                        <span class="notification-count hidden" id="notificationCount"></span>
+                    </button>
+                    <div class="notification-panel hidden" id="notificationPanel" role="region" aria-label="Notifications"></div>
+                </div>
                 <button class="profile-button" type="button" id="profileBtn" aria-label="Open profile menu" data-i18n-aria="profileTitle">
                     <span class="menu-icon" aria-hidden="true">☰</span>
                     <span class="avatar" id="homeAccountAvatar" aria-hidden="true">B</span>
@@ -172,7 +180,7 @@
                         <h2 data-i18n="exploreNepal">Explore Nepal</h2>
                         <p class="section-subtitle" id="destinationSummary">Find a city, lakeside escape, cultural stop or mountain trail.</p>
                     </div>
-                    <a class="text-button destination-all-link" href="#discover"><span data-i18n="browseStays">Browse all sample stays</span> <span aria-hidden="true">→</span></a>
+                    <a class="text-button destination-all-link" href="#discover"><span data-i18n="showAll">Show all stays</span> <span aria-hidden="true">→</span></a>
                 </div>
                 <div class="destination-grid" id="destinationGrid" aria-live="polite"></div>
                 <p class="destination-empty hidden" id="destinationEmpty" data-i18n="destinationEmpty">No destinations match your search.</p>
@@ -183,7 +191,7 @@
                     <div>
                         <p class="eyebrow muted" data-i18n="findStay">FIND A PLACE TO STAY</p>
                         <h2 id="listingTitle" data-i18n="staysAcross">Stays across Nepal</h2>
-                        <p class="section-subtitle" id="resultsSummary">Every property and rate shown here is sample demo data.</p>
+                        <p class="section-subtitle" id="liveOwnerStatus" role="status" aria-live="polite">Loading stays…</p>
                     </div>
                     <div class="sort-wrap">
                         <label for="sortSelect" data-i18n="sortBy">Sort by</label>
@@ -212,27 +220,8 @@
                     <button class="filter-pill" id="clearFiltersBtn" type="button" data-i18n="clearFilters">Clear filters</button>
                     <span class="active-filter-text" id="activeFilterText" aria-live="polite"></span>
                 </div>
-                <p class="demo-data-note"><strong data-i18n="demoData">Demo data:</strong> <span data-i18n="disclaimer">Property names, descriptions, amenities, photos and nightly rates are illustrative. They do not represent real listings, quotes or availability.</span></p>
-                <div class="property-grid" id="propertyGrid" aria-live="polite"></div>
-                <div class="empty-state hidden" id="emptyState">
-                    <div class="empty-illustration" aria-hidden="true">⌕</div>
-                    <h3 data-i18n="noStays">No stays found</h3>
-                    <p data-i18n="loosenFilters">Try another search or loosen your filters.</p>
-                    <button class="primary-button" id="resetSearchBtn" type="button" data-i18n="showAll">Show all stays</button>
-                </div>
-                <div class="load-more-wrap">
-                    <button class="load-more" id="loadMoreBtn" type="button"><span data-i18n="moreStays">Explore more stays</span> <span aria-hidden="true">↓</span></button>
-                </div>
             </section>
-            <section class="live-owner-section" id="liveOwnerSection" aria-labelledby="liveOwnerTitle">
-                <div class="section-heading live-owner-heading">
-                    <div>
-                        <p class="eyebrow muted">APPROVED LOCAL HOSTS</p>
-                        <h2 id="liveOwnerTitle">Stays by verified local owners</h2>
-                        <p class="section-subtitle">Owner listings are reviewed before publication. Availability and totals are checked when you request a booking.</p>
-                    </div>
-                    <span class="live-owner-status" id="liveOwnerStatus" role="status" aria-live="polite">Loading approved stays…</span>
-                </div>
+            <section class="live-owner-section" id="liveOwnerSection" aria-labelledby="listingTitle">
                 <div class="live-owner-toolbar">
                     <div class="live-owner-view-switcher" role="tablist" aria-label="Owner listing view">
                         <button class="live-owner-view-button active" type="button" role="tab" aria-selected="true" data-live-map-view="split">Split</button>
@@ -274,8 +263,8 @@
                             </details>
                             <span class="live-owner-map-layer-notice" id="liveOwnerMapLayerNotice" role="status" aria-live="polite">Biking uses CyclOSM/OpenStreetMap data. Traffic and transit require configured providers.</span>
                         </div>
-                        <div class="live-owner-map" id="liveOwnerMap" role="application" aria-label="Map of approved owner accommodations"></div>
-                        <p class="live-owner-map-fallback hidden" id="liveOwnerMapFallback">The interactive map could not load. Your approved owner listing cards are still available in List view.</p>
+                        <div class="live-owner-map" id="liveOwnerMap" role="application" aria-label="Map of places to stay"></div>
+                        <p class="live-owner-map-fallback hidden" id="liveOwnerMapFallback">The interactive map could not load. All stays are still available in List view.</p>
                     </div>
                     <div class="live-owner-list-panel" id="liveOwnerListPanel">
                         <div class="property-grid" id="liveOwnerGrid" aria-live="polite"></div>
@@ -311,8 +300,8 @@
                     </div>
                     <div class="flex-ai-suggestions" id="flexAiSuggestions" aria-label="Suggested questions">
                         <button type="button" data-flex-ai-suggestion="Find hotels in Kathmandu.">Find hotels in Kathmandu</button>
-                        <button type="button" data-flex-ai-suggestion="Show me budget stays under NPR 2,000.">Budget stays under NPR 2,000</button>
-                        <button type="button" data-flex-ai-suggestion="Find guest houses with Wi-Fi.">Guest houses with Wi-Fi</button>
+                        <button type="button" data-flex-ai-suggestion="Show me budget stays under NPR 4,000.">Budget stays under NPR 4,000</button>
+                        <button type="button" data-flex-ai-suggestion="Find hotels with a pool in Pokhara.">Hotels with a pool in Pokhara</button>
                         <button type="button" data-flex-ai-suggestion="Compare accommodation in Kathmandu and Pokhara.">Compare Kathmandu and Pokhara</button>
                         <button type="button" data-flex-ai-suggestion="Show properties near Thamel.">Properties near Thamel</button>
                     </div>
@@ -325,6 +314,7 @@
                     <p class="flex-ai-disclaimer">Property details come from current public listings. Availability is checked again when you request a booking.</p>
                 </section>
             </div>
+            <section class="customer-trips-section hidden" id="customerTrips" aria-labelledby="customerTripsTitle"></section>
         </main>
         <footer class="site-footer hidden" id="siteFooter">
             <a class="brand footer-brand" href="#top" aria-label="FlexiLodging home">
@@ -333,8 +323,8 @@
                 </span>
                 <span>Flexi<span class="brand-accent">Lodging</span></span>
             </a>
-            <p data-i18n="footer">Find your somewhere in Nepal. FlexiLodging · Phase‑1 prototype</p>
-            <p class="footer-note" data-i18n="footerNote">Demo discovery and booking estimates · No real reservations or payments</p>
+            <p data-i18n="footer">Find your somewhere in Nepal. FlexiLodging</p>
+            <p class="footer-note" data-i18n="footerNote">Hotels across Nepal · A college project</p>
         </footer>
         <div class="modal-backdrop hidden" id="modalBackdrop" role="presentation">
             <section class="modal" id="modalPanel" role="dialog" aria-modal="true" aria-label="FlexiLodging details" tabindex="-1">
@@ -343,7 +333,7 @@
             </section>
         </div>
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
-        <noscript><p class="noscript-note">FlexiLodging's destination and sample stay explorer needs JavaScript enabled.</p></noscript>
+        <noscript><p class="noscript-note">FlexiLodging's destination and stay explorer needs JavaScript enabled.</p></noscript>
     </body>
 </html>
 

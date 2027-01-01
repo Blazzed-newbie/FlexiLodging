@@ -1,6 +1,11 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const net = require("node:net");
+
+const NEPAL_TIME_ZONE = "Asia/Kathmandu";
+const MAX_STAY_NIGHTS = 90;
+const MAX_ADVANCE_DAYS = 730;
 
 class HttpError extends Error {
     constructor(status, message, details) {
@@ -57,12 +62,19 @@ function readJson(req, limitBytes) {
                 reject(new HttpError(413, "Request body is too large."));
                 return;
             }
+            let value;
             try {
                 const raw = Buffer.concat(chunks).toString("utf8");
-                resolve(raw ? JSON.parse(raw) : {});
+                value = raw ? JSON.parse(raw) : {};
             } catch {
                 reject(new HttpError(400, "Request body must contain valid JSON."));
+                return;
             }
+            if (!value || typeof value !== "object" || Array.isArray(value)) {
+                reject(new HttpError(400, "Request body must be a JSON object."));
+                return;
+            }
+            resolve(value);
         });
         req.on("error", reject);
     });
@@ -72,9 +84,18 @@ function cookieValue(req, key) {
     const raw = req.headers.cookie || "";
     for (const entry of raw.split(";")) {
         const [name, ...rest] = entry.trim().split("=");
-        if (name === key) return decodeURIComponent(rest.join("="));
+        if (name !== key) continue;
+        try { return decodeURIComponent(rest.join("=")); } catch { return ""; }
     }
     return "";
+}
+
+// Behind a hosting proxy every socket has the proxy's address. Only name a header the proxy always overwrites.
+function clientAddress(req, env) {
+    const header = String((env || process.env).FLEXILODGING_CLIENT_IP_HEADER || "").trim().toLowerCase();
+    const forwarded = header ? String(req.headers && req.headers[header] || "").trim() : "";
+    if (net.isIP(forwarded)) return forwarded;
+    return req.socket && req.socket.remoteAddress || "unknown";
 }
 
 function sessionCookie(token, secure) {
@@ -172,6 +193,32 @@ function validDate(value, label) {
     return value;
 }
 
+function nepalToday(now) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+        timeZone: NEPAL_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(now || new Date()).map(part => [part.type, part.value]));
+    return parts.year + "-" + parts.month + "-" + parts.day;
+}
+
+function addDays(date, days) {
+    const value = new Date(date + "T00:00:00.000Z");
+    value.setUTCDate(value.getUTCDate() + days);
+    return value.toISOString().slice(0, 10);
+}
+
+function countNights(checkin, checkout) {
+    return (Date.parse(checkout + "T00:00:00Z") - Date.parse(checkin + "T00:00:00Z")) / 86400000;
+}
+
+// One set of stay-date rules for search, Flexi AI, quotes and bookings.
+function assertStayDates(checkin, checkout, today) {
+    const currentDate = today || nepalToday();
+    if (checkin < currentDate) throw new HttpError(400, "Check-in date cannot be in the past. Today in Nepal is " + currentDate + ".");
+    if (checkout <= checkin) throw new HttpError(400, "Check-out must be after check-in.");
+    if (countNights(checkin, checkout) > MAX_STAY_NIGHTS) throw new HttpError(400, "A stay can be at most " + MAX_STAY_NIGHTS + " nights.");
+    if (checkin > addDays(currentDate, MAX_ADVANCE_DAYS)) throw new HttpError(400, "Stays can be booked up to two years in advance.");
+}
+
 function parseJsonArray(value, label, maxItems) {
     if (value == null) return [];
     if (!Array.isArray(value) || value.length > maxItems) throw new HttpError(400, label + " must be a list with at most " + maxItems + " items.");
@@ -193,7 +240,7 @@ function errorResponse(res, error) {
 }
 
 module.exports = {
-    HttpError, nowIso, sendJson, sendText, readJson, cookieValue, sessionCookie, clearSessionCookie, tokenHash,
+    HttpError, nowIso, sendJson, sendText, readJson, cookieValue, clientAddress, sessionCookie, clearSessionCookie, tokenHash,
     readSessionUser, hasRole, requireRole, requiredString, optionalString, validEmail, validPhone, parsePage,
-    asInteger, validDate, parseJsonArray, errorResponse
+    asInteger, validDate, parseJsonArray, errorResponse, NEPAL_TIME_ZONE, MAX_ADVANCE_DAYS, nepalToday, addDays, countNights, assertStayDates
 };
